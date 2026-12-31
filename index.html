@@ -1227,6 +1227,9 @@
         <button id="setupSkip" class="ghostBtn">Skip players</button>
         <button id="setupNext">Next</button>
       </div>
+      <div class="panelBtns" style="margin-top:10px;">
+        <button id="setupCancel" class="ghostBtn">Cancel</button>
+      </div>
     </div>
     <div id="setupStep2" style="display:none;">
       <h2>Who serves first?</h2>
@@ -4051,6 +4054,24 @@
     buildServerChoices();
     el.setupStep1.style.display = 'none';
     el.setupStep2.style.display = '';
+  });
+  async function cancelSetup(){
+    // Abandon the half-configured game: nothing was ever persisted, so just close the
+    // modal, drop the pending court, and reload whatever match was current before.
+    pendingCourtId = null; pendingCourtName = null;
+    setupSkippedPlayers = false;
+    onCourtChosenServer = null;
+    el.playerSetup.classList.remove('show');
+    await initialiseApp();
+    updateTimer();
+    if (document.getElementById('matchCentreLiveWrap')) setTimeout(refreshMatchCentreLive, 400);
+  }
+  document.getElementById('setupCancel').addEventListener('click', (e) => {
+    e.stopPropagation();
+    cancelSetup();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && el.playerSetup.classList.contains('show') && canAdmin()) cancelSetup();
   });
   document.getElementById('setupBack').addEventListener('click', (e) => {
     e.stopPropagation();
