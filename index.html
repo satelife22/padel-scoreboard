@@ -1997,6 +1997,8 @@
     const card = document.createElement('div');
     card.className = 'receptionCard activeNowCard richActiveCard';
     card.dataset.matchId = matchIdForCard;
+    card.dataset.rev = s.rev || 0;
+    card.dataset.setup = tileSetupKey(s); // what the buttons below were built for
 
     const header = document.createElement('div');
     header.className = 'activeCardHeader';
@@ -2024,19 +2026,19 @@
     card.appendChild(score);
 
     const gamesLine = document.createElement('div');
-    gamesLine.className = 'cardDetail';
+    gamesLine.className = 'cardDetail liveGames';
     gamesLine.textContent = 'Games: ' + (s.games ? (s.games.a + '-' + s.games.b) : '0-0');
     card.appendChild(gamesLine);
 
     const setsLine = document.createElement('div');
-    setsLine.className = 'cardDetail';
+    setsLine.className = 'cardDetail liveSets';
     setsLine.textContent = 'Sets: ' + (s.sets ? (s.sets.a + '-' + s.sets.b) : '0-0') + ' · Best of ' + (s.setsToWin === 1 ? '1' : '3');
     card.appendChild(setsLine);
 
     if (typeof s.startTime === 'number' && s.startTime > 0 && s.startTime <= Date.now() + 60000){
       const rawMins = (Date.now() - s.startTime - (s.totalPausedMs || 0)) / 60000;
       const timeLine = document.createElement('div');
-      timeLine.className = 'cardDetail';
+      timeLine.className = 'cardDetail liveTime';
       timeLine.textContent = formatDurationMinutes(rawMins) + ' played';
       card.appendChild(timeLine);
     }
@@ -2159,9 +2161,85 @@
 
     return card;
   }
+  // ---- Keeping reception live ----
+  // Points also come from umpires, court tablets and watches, so while the Dashboard or
+  // Matches page is on screen, check every couple of seconds for anything that changed.
+  // Only each match's small revision number is read until it actually moves.
+  const LIVE_CHECK_MS = 2000;
+  let liveSeen = {};        // match id -> last state read
+  let lastLiveIds = null;   // which matches were live at the last check
+  let liveTilesLoading = 0;
+  function tileSetupKey(s){ return JSON.stringify([s.courtId || null, s.courtName || null, s.names || null]); }
+  function receptionPageShowing(){
+    if (!canAdmin() || document.hidden || document.body.classList.contains('show-scoreboard')) return null;
+    if (!document.getElementById('adminDashboard').classList.contains('show')) return null;
+    const page = document.querySelector('.receptionPage.active');
+    return page && (page.id === 'pageDashboard' || page.id === 'pageMatches') ? page.id : null;
+  }
+  function updateLiveTile(card, s){
+    if ((s.rev || 0) <= Number(card.dataset.rev)) return; // the tile is already this new
+    // Court or names changed: its buttons need rebuilding too.
+    if (card.dataset.setup !== tileSetupKey(s)){ refreshOneLiveTile(card.dataset.matchId); return; }
+    card.dataset.rev = s.rev;
+    card.querySelector('.activeCardScore').textContent = s.pts.a + ' – ' + s.pts.b;
+    card.querySelector('.liveGames').textContent = 'Games: ' + s.games.a + '-' + s.games.b;
+    card.querySelector('.liveSets').textContent = 'Sets: ' + s.sets.a + '-' + s.sets.b + ' · Best of ' + (s.setsToWin === 1 ? '1' : '3');
+    const live = card.querySelector('.activeCardLive');
+    live.classList.toggle('isPaused', !!s.paused);
+    live.lastChild.textContent = s.paused ? 'PAUSED' : 'LIVE';
+    const time = card.querySelector('.liveTime');
+    if (time) time.textContent = formatDurationMinutes((Date.now() - s.startTime - (s.totalPausedMs || 0)) / 60000) + ' played';
+  }
+  async function checkLiveMatches(){
+    const page = receptionPageShowing();
+    if (!page){ lastLiveIds = null; return; }
+    const read = path => fetchWithTimeout(DB_URL + path + '.json', 8000).then(r => r.json());
+    const [courts, latestId] = await Promise.all([read('/courts'), read('/activeMatchId')]);
+    const courtNames = {};
+    Object.values(courts || {}).forEach(c => { if (c.activeMatchId) courtNames[c.activeMatchId] = c.name || 'Court'; });
+    const ids = Object.keys(courtNames);
+    if (latestId && !ids.includes(latestId)) ids.push(latestId);
+    const seen = {};
+    await Promise.all(ids.map(async (id) => {
+      const rev = await read('/matches/' + id + '/state/rev');
+      const known = liveSeen[id];
+      seen[id] = known && known.rev === rev ? known : await read('/matches/' + id + '/state');
+    }));
+    liveSeen = seen;
+    if (receptionPageShowing() !== page) return; // moved on while loading
+    const live = ids.filter(id => seen[id] && seen[id].matchStarted && !seen[id].matchOver);
+    const liveIds = live.slice().sort().join();
+    const setChanged = lastLiveIds !== null && lastLiveIds !== liveIds; // something started or finished
+    lastLiveIds = liveIds;
+    if (page === 'pageMatches'){
+      const tiles = [...document.querySelectorAll('#matchCentreLiveWrap [data-match-id]')];
+      tiles.forEach((card) => {
+        const s = seen[card.dataset.matchId];
+        if (live.includes(card.dataset.matchId)) updateLiveTile(card, s);
+        else if (s ? (s.rev || 0) >= Number(card.dataset.rev) : setChanged) removeLiveTile(card.dataset.matchId);
+      });
+      if (!liveTilesLoading && live.some(id => !tiles.some(t => t.dataset.matchId === id))) refreshMatchCentreLive();
+      if (setChanged) setTimeout(() => refreshMatchesHistoryList(true), 1500); // the result saves just after the score
+    } else {
+      const wrap = document.getElementById('dashboardActiveWrap');
+      const cards = live.map(id => buildActiveCard(courtNames[id] || seen[id].courtName, id, seen[id]));
+      wrap.replaceChildren(...(cards.length ? cards : [emptyCard('No match currently in progress.')]));
+      if (setChanged){
+        refreshCourtStatus(true);
+        setTimeout(() => { refreshTodaySummary(true); refreshDashboardCompleted(true); }, 1500);
+      }
+    }
+  }
+  (async function keepReceptionLive(){
+    for (;;){
+      await new Promise(resolve => setTimeout(resolve, LIVE_CHECK_MS));
+      try { await checkLiveMatches(); } catch(err){ /* no connection — keep what's shown and try again */ }
+    }
+  })();
   function refreshMatchCentreLive(){
     const wrap = document.getElementById('matchCentreLiveWrap');
     if (!wrap) return;
+    liveTilesLoading++;
     // Keep any tiles already on screen until the new ones are ready — no flash.
     if (!wrap.querySelector('.richActiveCard')){
       wrap.innerHTML = ''; wrap.appendChild(emptyCard('Checking for matches in progress…'));
@@ -2175,7 +2253,7 @@
       }
       wrap.innerHTML = '';
       built.forEach(c => wrap.appendChild(c));
-    })();
+    })().finally(() => { liveTilesLoading--; });
   }
   async function startScheduledMatchNow(schedId, sched, btn){
     if (!sched.courtId){
@@ -2276,9 +2354,10 @@
   }
   // Court Status — reuses courtBusyMatchId() (the same verify-don't-trust check
   // used everywhere else for court availability) rather than a separate check.
-  function refreshCourtStatus(){
+  // quiet: a background refresh, so leave what's there until the new version is ready
+  function refreshCourtStatus(quiet){
     const wrap = document.getElementById('courtStatusWrap');
-    wrap.innerHTML = '<div class="receptionCardEmpty">Checking courts…</div>';
+    if (quiet !== true) wrap.innerHTML = '<div class="receptionCardEmpty">Checking courts…</div>';
     (async () => {
       let courtsData = null;
       try { courtsData = await fetchWithTimeout(DB_URL + '/courts.json', 8000).then(r => r.json()); } catch(err){ /* none configured */ }
@@ -2338,11 +2417,11 @@
   }
   // Today summary bar — tallies reuse the exact same data sources/checks as the
   // sections below rather than a separate counting mechanism.
-  function refreshTodaySummary(){
+  function refreshTodaySummary(quiet){
     const dateEl = document.getElementById('todaySummaryDate');
     const statsEl = document.getElementById('todaySummaryStats');
     dateEl.textContent = new Date().toLocaleDateString([], {weekday:'long', month:'long', day:'numeric'});
-    statsEl.textContent = 'Loading…';
+    if (quiet !== true) statsEl.textContent = 'Loading…';
     (async () => {
       let courtsData = null;
       try { courtsData = await fetchWithTimeout(DB_URL + '/courts.json', 8000).then(r => r.json()); } catch(err){ /* none configured */ }
@@ -2422,9 +2501,9 @@
     card.appendChild(empty);
     return card;
   }
-  function refreshDashboardCompleted(){
+  function refreshDashboardCompleted(quiet){
     const wrap = document.getElementById('dashboardCompletedWrap');
-    wrap.innerHTML = ''; wrap.appendChild(emptyCard('Loading…'));
+    if (quiet !== true){ wrap.innerHTML = ''; wrap.appendChild(emptyCard('Loading…')); }
     dbFetch(DB_URL + '/history.json').then(r => r.json()).then((data) => {
       if (!data){ wrap.innerHTML = ''; wrap.appendChild(emptyCard('No completed matches yet.')); return; }
       const todayKey = dateKey(Date.now());
@@ -2703,9 +2782,9 @@
   document.getElementById('closeDayDetail').addEventListener('click', () => {
     document.getElementById('dayDetailModal').classList.remove('show');
   });
-  function refreshMatchesHistoryList(){
+  function refreshMatchesHistoryList(quiet){
     const wrap = document.getElementById('matchesHistoryWrap');
-    wrap.textContent = 'Loading…';
+    if (quiet !== true) wrap.textContent = 'Loading…';
     fetchWithTimeout(DB_URL + '/history.json', 8000).then(r => r.json()).then((data) => {
       if (!data){ wrap.innerHTML = '<div class="receptionCardEmpty">No matches recorded yet.</div>'; return; }
       const entries = Object.values(data).sort((a, b) => (b.ts || 0) - (a.ts || 0));
