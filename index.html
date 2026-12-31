@@ -232,6 +232,21 @@
   #confirmEndYes{ background:rgba(232,90,54,0.85); color:#1a0800; }
   #confirmEndNo{ background:var(--net); color:#101816; }
 
+  /* Match result, shown on reception when a match finishes from its tile */
+  #resultModal{
+    position:fixed; inset:0; z-index:210;
+    background:rgba(6,12,10,0.94);
+    display:none; align-items:center; justify-content:center;
+    padding: 20px 16px; text-align:center;
+  }
+  #resultModal.show{ display:flex; }
+  #resultModal .panel{ margin:0; }
+  #resultCourt{ font-size:14px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--brand); margin-bottom:8px; }
+  #resultModal h2{ font-size:32px; margin:0 0 6px; }
+  #resultPlayers{ font-size:16px; opacity:.75; }
+  #resultScore{ font-size:30px; font-weight:800; margin:14px 0 22px; }
+  #resultDone{ background:var(--net); color:#101816; }
+
   #historyModal{
     position:fixed; inset:0; z-index:210;
     background:rgba(6,12,10,0.94);
@@ -1130,6 +1145,18 @@
   </div>
 </div>
 
+<div id="resultModal">
+  <div class="panel">
+    <div id="resultCourt"></div>
+    <h2 id="resultTitle"></h2>
+    <div id="resultPlayers"></div>
+    <div id="resultScore"></div>
+    <div class="panelBtns">
+      <button id="resultDone">Done</button>
+    </div>
+  </div>
+</div>
+
 <div id="confirmEndModal">
   <div class="panel">
     <h2>End this game?</h2>
@@ -1528,9 +1555,36 @@
   async function actOnMatch(targetMatchId, actionFn){
     await loadMatchIntoContext(targetMatchId);
     actionFn();
+    if (state.matchOver){
+      // That point won the match: say so and drop the tile straight away. The result
+      // itself is already queued to save (and retried if the connection drops).
+      showMatchResult();
+      removeLiveTile(targetMatchId);
+      return;
+    }
     await waitForStateSaved(targetMatchId);
     refreshOneLiveTile(targetMatchId);
   }
+  // Reception's version of the scoreboard's "TEAM A WINS" overlay, for a match that
+  // finishes from a tile. Reads the shared `state`, so call it right after the action.
+  function showMatchResult(){
+    const w = state.winner;
+    const sets = (state.setHistory || []).map(h => w === 'b' ? h.b + '-' + h.a : h.a + '-' + h.b);
+    // Ended early: include the unfinished set too.
+    if (state.games.a || state.games.b){
+      sets.push(w === 'b' ? state.games.b + '-' + state.games.a : state.games.a + '-' + state.games.b);
+    }
+    document.getElementById('resultCourt').textContent = state.courtName || 'Match finished';
+    document.getElementById('resultTitle').textContent = w ? state.names[w] + ' wins' : 'Match ended';
+    document.getElementById('resultPlayers').textContent = w
+      ? (teamBoxLabel(w) === state.names[w] ? '' : teamBoxLabel(w).replace('/', ' & '))
+      : 'No winner recorded';
+    document.getElementById('resultScore').textContent = sets.join(', ');
+    document.getElementById('resultModal').classList.add('show');
+  }
+  document.getElementById('resultDone').addEventListener('click', () => {
+    document.getElementById('resultModal').classList.remove('show');
+  });
   // Tiles re-read their match from Firebase, so wait until this device's own score
   // write has landed — a fixed delay read the old score back on a slow connection
   // and left a finished match's tile on screen. Gives up after 10s if offline.
@@ -1862,7 +1916,10 @@
   function refreshMatchCentreLive(){
     const wrap = document.getElementById('matchCentreLiveWrap');
     if (!wrap) return;
-    wrap.innerHTML = ''; wrap.appendChild(emptyCard('Checking for matches in progress…'));
+    // Keep any tiles already on screen until the new ones are ready — no flash.
+    if (!wrap.querySelector('.richActiveCard')){
+      wrap.innerHTML = ''; wrap.appendChild(emptyCard('Checking for matches in progress…'));
+    }
     (async () => {
       const list = await gatherActiveMatches();
       if (!list.length){ wrap.innerHTML = ''; wrap.appendChild(emptyCard('No match currently in progress.')); return; }
@@ -2657,10 +2714,11 @@
     render(null);
     updateTimer();
   }
-  async function startNewGameFromReception(){
-    await initialiseApp();
-    switchReceptionPage('pageMatches');
-    document.getElementById('newGameBtn').click();
+  function startNewGameFromReception(){
+    // Opens straight away: setup starts from a blank state and picks its own court,
+    // so there's no need to load the current match or refresh the page first.
+    document.getElementById('confirmAllText').textContent = 'Set your player names and prepare to play.';
+    document.getElementById('confirmAllModal').classList.add('show');
   }
   document.getElementById('matchesNewBtn').addEventListener('click', startNewGameFromReception);
 
@@ -3721,7 +3779,8 @@
     const endedId = matchId;
     endGameNow();
     el.settings.classList.remove('show');
-    if (document.getElementById('matchCentreLiveWrap')) setTimeout(() => removeLiveTile(endedId), 400);
+    if (!document.body.classList.contains('show-scoreboard')) showMatchResult();
+    removeLiveTile(endedId);
   });
   document.getElementById('newMatchBtn').addEventListener('click', (e) => {
     e.stopPropagation(); resetMatch();
@@ -4536,6 +4595,9 @@
     try {
       const remoteState = await (await fetchWithTimeout(DB_URL + '/matches/' + newMatchId + '/state.json', 4000)).json();
       if (!remoteState || !remoteState.matchStarted || remoteState.matchOver) return;
+      // A point on another court must not swap its match (and score) into a new game
+      // that's still being set up here.
+      if (el.playerSetup.classList.contains('show')) return;
       const voiceOn = state.voiceOn;
       matchId = newMatchId;
       setMatchIdInURL(matchId);
