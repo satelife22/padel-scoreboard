@@ -344,44 +344,19 @@
     display:flex; flex-direction:column; align-items:stretch; gap:22px;
   }
   #miniExpandContent{ display:flex; flex-direction:column; gap:14px; }
-  .miniExpandHead{
-    display:grid; grid-template-columns:1fr repeat(var(--mx-cols, 1), minmax(46px, 1fr));
-    gap:10px; padding-bottom:8px; border-bottom:1px solid rgba(255,255,255,0.18);
-  }
-  .miniExpandHead span{
-    text-align:center; font-size:16px; letter-spacing:.08em; text-transform:uppercase;
-    color:var(--net); opacity:.85; font-weight:800;
-  }
-  .miniExpandHead span:first-child{ text-align:left; }
-  .miniExpandRow{
-    display:grid; grid-template-columns:1fr repeat(var(--mx-cols, 1), minmax(46px, 1fr));
-    gap:10px; align-items:center; padding:6px 0;
-  }
-  .miniExpandRow .mxLabel{
-    display:flex; align-items:center; gap:10px;
-    font-size:clamp(18px, 5vw, 26px); font-weight:800; color:var(--net);
-    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
-  }
-  .miniExpandRow .mxLabel::before{
-    content:''; width:14px; height:14px; border-radius:50%; flex-shrink:0;
-  }
-  .miniExpandRow.team-a .mxLabel::before{ background:var(--teamA); }
-  .miniExpandRow.team-b .mxLabel::before{ background:var(--teamB); }
-  .miniExpandRow span:not(.mxLabel){
-    text-align:center; font-size:clamp(26px, 8vw, 44px); font-weight:800; color:var(--net);
-    opacity:.55; font-family: 'Archivo Black', sans-serif;
-  }
-  .miniExpandRow span.current{ opacity:1; }
-  .miniExpandRow span.tiebreak{ color:#FFD166; }
+  /* the reception score table, at pop-up size */
+  #miniExpandContent .scoreTable{ margin:0; color:var(--net); }
+  #miniExpandContent .scoreTable thead th{ width:clamp(34px, 9vw, 60px); padding-bottom:10px; font-size:16px; text-transform:uppercase; }
+  #miniExpandContent .scoreTable thead th.gameScore{ width:clamp(62px, 17vw, 108px); }
+  #miniExpandContent .scoreTable tbody th{ font-size:clamp(18px, 5vw, 26px); font-weight:800; padding:12px 6px 12px 0; }
+  #miniExpandContent .scoreTable tbody th::before{ width:14px; height:14px; margin-right:10px; }
+  #miniExpandContent .scoreTable tbody td{ font-size:clamp(26px, 8vw, 44px); font-weight:800; }
+  #miniExpandContent .scoreTable tfoot{ border-top:1px solid rgba(242,239,230,0.18); }
+  #miniExpandContent .scoreTable tfoot td{ padding-top:10px; text-align:center; font-size:15px; font-style:italic; font-weight:700; opacity:.7; }
   .miniExpandServer{
     text-align:center; font-size:15px; font-weight:700; letter-spacing:.03em;
     color:var(--net); opacity:.85; padding-top:2px;
   }
-  .miniExpandDur{ border-top:1px solid rgba(255,255,255,0.12); margin-top:4px; padding-top:10px; }
-  .miniExpandDur span{
-    font-size:15px !important; font-style:italic; font-weight:600; opacity:.5 !important; font-family:inherit !important;
-  }
-  .miniExpandDur span.current{ opacity:.85 !important; }
   #closeMiniExpand{
     background:var(--net); color:#101816; border:none; border-radius:12px;
     padding:16px; font-size:18px; font-weight:800; letter-spacing:.02em; cursor:pointer;
@@ -1734,7 +1709,8 @@
     return h + 'h ' + m + 'm';
   }
   // The same set table the scoreboard shows, plus a column for the game being played.
-  function buildScoreTable(s){
+  // `mins` (one per set) adds a row of set times, for the scoreboard's pop-up.
+  function buildScoreTable(s, mins){
     const sets = Object.values(s.setHistory || {}).filter(Boolean);
     const cols = sets.concat([s.games || {a: 0, b: 0}]);
     const label = (team) => {
@@ -1749,7 +1725,8 @@
     table.className = 'scoreTable';
     table.innerHTML = '<thead><tr><td></td>' + cols.map((c, i) => '<th scope="col">' + ordinal(i + 1) + '</th>').join('')
       + '<th scope="col" class="gameScore">' + (s.tiebreak ? 'TB' : 'Game') + '</th></tr></thead>'
-      + '<tbody>' + teamRow('a') + teamRow('b') + '</tbody>';
+      + '<tbody>' + teamRow('a') + teamRow('b') + '</tbody>'
+      + (mins ? '<tfoot><tr><td></td>' + mins.map(m => '<td>' + m + 'm</td>').join('') + '<td class="gameScore"></td></tr></tfoot>' : '');
     return table;
   }
   function matchLengthLine(s){
@@ -3902,57 +3879,14 @@
   function renderMiniExpand(){
     const modal = document.getElementById('miniTableModal');
     if (!modal.classList.contains('show')) return; // don't bother building it while closed
-    const cols = buildMiniColumns();
     const content = document.getElementById('miniExpandContent');
-    content.style.setProperty('--mx-cols', cols.length);
-    const head = document.createElement('div');
-    head.className = 'miniExpandHead';
-    head.style.setProperty('--mx-cols', cols.length);
-    head.appendChild(document.createElement('span'));
-    cols.forEach(c => { const s = document.createElement('span'); s.textContent = c.label; head.appendChild(s); });
-
-    function buildRow(team, key){
-      const row = document.createElement('div');
-      row.className = 'miniExpandRow team-' + team;
-      row.style.setProperty('--mx-cols', cols.length);
-      const label = document.createElement('span');
-      label.className = 'mxLabel';
-      label.textContent = teamBoxLabel(team);
-      row.appendChild(label);
-      cols.forEach(c => {
-        const s = document.createElement('span');
-        s.textContent = c[key];
-        s.className = (c.current ? 'current' : '') + (c.tie ? ' tiebreak' : '');
-        row.appendChild(s);
-      });
-      return row;
-    }
-    const rowA = buildRow('a', 'a');
-    const rowB = buildRow('b', 'b');
-
-    const serverLine = document.createElement('div');
-    serverLine.className = 'miniExpandServer';
+    content.replaceChildren(buildScoreTable(state, buildMiniColumns().map(c => c.mins)));
     if (state.servingActive){
+      const serverLine = document.createElement('div');
+      serverLine.className = 'miniExpandServer';
       serverLine.textContent = 'Service: ' + teamLabel(state.serveOrder[state.serverIndex].t) + ' 🎾';
+      content.appendChild(serverLine);
     }
-
-    const durRow = document.createElement('div');
-    durRow.className = 'miniExpandRow miniExpandDur';
-    durRow.style.setProperty('--mx-cols', cols.length);
-    durRow.appendChild(document.createElement('span'));
-    cols.forEach(c => {
-      const s = document.createElement('span');
-      s.textContent = c.mins + 'm';
-      s.className = c.current ? 'current' : '';
-      durRow.appendChild(s);
-    });
-
-    content.innerHTML = '';
-    content.appendChild(head);
-    content.appendChild(rowA);
-    content.appendChild(rowB);
-    if (serverLine.textContent) content.appendChild(serverLine);
-    content.appendChild(durRow);
   }
 
   function render(pulseTeam){
