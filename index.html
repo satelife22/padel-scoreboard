@@ -549,7 +549,11 @@
   .activeCardTeams{ font-size:16px; font-weight:700; margin-top:2px; }
   .activeCardScore{ font-size:32px; font-weight:800; font-family:'Archivo Black', sans-serif; }
   .richActiveCard{ max-width:270px; gap:8px; }
-  #matchCentreLiveWrap{ grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); }
+  /* Live tiles use the full page width so five courts fit in one row on a 1280px screen. */
+  #pageMatches{ max-width:1500px; }
+  #pageMatches .receptionSection:not(.liveMatchesSection){ max-width:900px; }
+  #matchCentreLiveWrap{ grid-template-columns:repeat(auto-fill, minmax(188px, 1fr)); gap:12px; }
+  #matchCentreLiveWrap .richActiveCard{ padding:14px; min-width:0; }
   .richCardGroup{
     border-top:1px solid rgba(242,239,230,0.1); margin-top:10px; padding-top:10px;
   }
@@ -889,7 +893,7 @@
         <button id="exportCsvBtn" class="ghostBtn">Export History (CSV)</button>
       </div>
 
-      <div class="receptionSection">
+      <div class="receptionSection liveMatchesSection">
         <h2>Live Matches</h2>
         <div class="receptionCardGrid" id="matchCentreLiveWrap">
           <div class="receptionCard"><div class="receptionCardEmpty">Checking for matches in progress…</div></div>
@@ -1515,7 +1519,32 @@
   async function actOnMatch(targetMatchId, actionFn){
     await loadMatchIntoContext(targetMatchId);
     actionFn();
-    setTimeout(() => refreshOneLiveTile(targetMatchId), 500);
+    await waitForStateSaved(targetMatchId);
+    refreshOneLiveTile(targetMatchId);
+  }
+  // Tiles re-read their match from Firebase, so wait until this device's own score
+  // write has landed — a fixed delay read the old score back on a slow connection
+  // and left a finished match's tile on screen. Gives up after 10s if offline.
+  async function waitForStateSaved(id){
+    const path = '/matches/' + id + '/state.json';
+    const giveUpAt = Date.now() + 10000;
+    while (pendingWrites.some(w => w.path === path) && Date.now() < giveUpAt){
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  }
+  // Restart / End Game ask for confirmation first. While that dialog is open the
+  // shared context can follow /activeMatchId to a different match (any point scored
+  // on another court moves it), so remember which tile was tapped and reload that
+  // match on Yes, instead of acting on whatever is loaded by then.
+  let confirmTargetMatchId = null;
+  async function reloadConfirmTarget(){
+    const target = confirmTargetMatchId;
+    confirmTargetMatchId = null;
+    if (target) await loadMatchIntoContext(target);
+  }
+  function confirmOnMatch(targetMatchId, buttonId){
+    confirmTargetMatchId = targetMatchId;
+    document.getElementById(buttonId).click();
   }
   // Swap just the one tile that changed, in place — rebuilding the whole grid
   // on every point tap caused a visible flash of "Checking..." across every
@@ -1773,11 +1802,11 @@
     const restartBtn = document.createElement('button');
     restartBtn.className = 'ghostBtn';
     restartBtn.textContent = 'Restart Match';
-    restartBtn.addEventListener('click', () => actOnMatch(matchIdForCard, () => document.getElementById('resetMatch').click()));
+    restartBtn.addEventListener('click', () => confirmOnMatch(matchIdForCard, 'resetMatch'));
     const endBtn = document.createElement('button');
     endBtn.className = 'dangerBtn';
     endBtn.textContent = 'End Game';
-    endBtn.addEventListener('click', () => actOnMatch(matchIdForCard, () => document.getElementById('endGameBtn').click()));
+    endBtn.addEventListener('click', () => confirmOnMatch(matchIdForCard, 'endGameBtn'));
     const historyBtn = document.createElement('button');
     historyBtn.className = 'ghostBtn';
     historyBtn.textContent = 'Match History';
@@ -3627,13 +3656,16 @@
   document.getElementById('confirmNo').addEventListener('click', (e) => {
     e.stopPropagation();
     document.getElementById('confirmModal').classList.remove('show');
+    confirmTargetMatchId = null;
   });
-  document.getElementById('confirmYes').addEventListener('click', (e) => {
+  document.getElementById('confirmYes').addEventListener('click', async (e) => {
     e.stopPropagation();
     document.getElementById('confirmModal').classList.remove('show');
+    await reloadConfirmTarget();
     resetMatch();
+    const restartedId = matchId;
     el.settings.classList.remove('show');
-    if (document.getElementById('matchCentreLiveWrap')) setTimeout(() => refreshOneLiveTile(matchId), 400);
+    if (document.getElementById('matchCentreLiveWrap')) waitForStateSaved(restartedId).then(refreshMatchCentreLive);
   });
 
   document.getElementById('newGameBtn').addEventListener('click', async (e) => {
@@ -3667,13 +3699,16 @@
   document.getElementById('confirmEndNo').addEventListener('click', (e) => {
     e.stopPropagation();
     document.getElementById('confirmEndModal').classList.remove('show');
+    confirmTargetMatchId = null;
   });
-  document.getElementById('confirmEndYes').addEventListener('click', (e) => {
+  document.getElementById('confirmEndYes').addEventListener('click', async (e) => {
     e.stopPropagation();
     document.getElementById('confirmEndModal').classList.remove('show');
+    await reloadConfirmTarget();
+    const endedId = matchId;
     endGameNow();
     el.settings.classList.remove('show');
-    if (document.getElementById('matchCentreLiveWrap')) setTimeout(() => removeLiveTile(matchId), 400);
+    if (document.getElementById('matchCentreLiveWrap')) setTimeout(() => removeLiveTile(endedId), 400);
   });
   document.getElementById('newMatchBtn').addEventListener('click', (e) => {
     e.stopPropagation(); resetMatch();
@@ -4308,6 +4343,9 @@
       return;
     }
     if (!remote){
+      // On the reception pages there's no scoreboard on screen, so never seed a blank
+      // record, take over /activeMatchId, or pop up "Ready to Play?" over the page.
+      if (!document.body.classList.contains('show-scoreboard')) return;
       // Nothing at this match's location yet — this device seeds the first record.
       markDirty();
       persist();
