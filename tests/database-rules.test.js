@@ -34,4 +34,24 @@ await T('umpire clears command',true,req('DELETE','/matches/m1/commands/w1',unde
 for(const p of['/admins','/courts','/scheduled','/history','/matches/m1/umpireToken','/matches/m1/commands','/matches/m1/state'])await T('admin read '+p,true,req('GET',p,undefined,a));
 for(const[p,b]of[['/branding/x',1],['/settings/defaultSetsToWin',1],['/activeMatchId','m2'],['/courts/c1/activeMatchId','m2'],['/courts/c2',{name:'n'}],['/scheduled/n',{a:1}],['/scheduled/n',null],['/history/h',null],['/history/m1',{setsA:1,setsB:0}],['/matches/n/state',st],['/matches/n/umpireToken','t'],['/matches/n/points/p',{team:'a'}],['/matches/m1/commands/z',null],['/admins/'+anon.u,{email:'b'}],['/admins/'+anon.u,null]])await T('admin write '+p,true,req('PUT',p,b,a));
 await T('admin removes self (lock-out)',false,req('DELETE','/admins/'+admin.u,undefined,a));
+// permanent court links
+await req('PUT','/courts',{c1:{name:'C1',key:'ck1',activeMatchId:'k1'},c2:{name:'C2',key:'ck2',activeMatchId:'k2'},c3:{name:'C3'}},'owner');
+for(const[id,c]of[['k1','c1'],['k2','c2'],['old1','c1'],['nocourt',null]])await req('PUT','/matches/'+id,{umpireToken:'z'+id,state:{rev:1,...(c?{courtId:c}:{})}},'owner');
+const tab=await su({}),tab2=await su({}),d=tab.t,s1={rev:2,courtId:'c1',games:{a:1,b:0}};
+await T('court claim wrong key',false,req('PUT','/courts/c1/devices/'+tab.u,'ck2',d));
+await T('court claim where no key is set',false,req('PUT','/courts/c3/devices/'+tab.u,'',d));
+await T('court claim',true,req('PUT','/courts/c1/devices/'+tab.u,'ck1',d));await T('second tablet claim',true,req('PUT','/courts/c1/devices/'+tab2.u,'ck1',tab2.t));
+await T('court tablet scores current match',true,req('PUT','/matches/k1/state',s1,d));
+await T('court tablet logs point',true,req('PUT','/matches/k1/points/p',{team:'a'},d));
+await T('court tablet saves result',true,req('PUT','/history/k1',{setsA:1,setsB:0},d));await T('court tablet undoes result',true,req('DELETE','/history/k1',undefined,d));
+for(const[n,m2,p,b]of[['scores other court','PUT','/matches/k2/state',{rev:2,courtId:'c2'}],['pulls other court match over','PUT','/matches/k2/state',s1],['moves its match away','PUT','/matches/k1/state',{rev:3,courtId:'c2'}],['scores an old match','PUT','/matches/old1/state',s1],['scores a match with no court','PUT','/matches/nocourt/state',s1],['creates a match','PUT','/matches/new/state',s1],['deletes state','DELETE','/matches/k1/state'],['saves another result','PUT','/history/k2',{setsA:1,setsB:0}],['reads key','GET','/courts/c1/key'],['changes key','PUT','/courts/c1/key','x'],['changes pointer','PUT','/courts/c1/activeMatchId','k2'],['reads courts','GET','/courts'],['reads devices','GET','/courts/c1/devices'],['renames court','PUT','/courts/c1/name','x'],['reads other commands','GET','/courts/c2/commands']])await T('court tablet '+n,false,req(m2,p,b,d));
+await T('stranger reads court name',true,req('GET','/courts/c1/name'));await T('stranger reads court key',false,req('GET','/courts/c1/key'));await T('stranger reads court commands',false,req('GET','/courts/c1/commands'));
+await T('watch court command',true,req('PUT','/courts/c1/commands/w',{team:'a',key:'ck1'}));
+await T('watch without key',false,req('PUT','/courts/c1/commands/w2',{team:'a'}));await T('watch wrong key',false,req('PUT','/courts/c1/commands/w2',{team:'a',key:'ck2'}));
+await T('watch where court has no key',false,req('PUT','/courts/c3/commands/w2',{team:'a'}));await T('watch pre-claims',false,req('PUT','/courts/c1/commands/w3',{team:'a',key:'ck1',claimedBy:'x'}));
+await T('stranger claims command',false,req('PUT','/courts/c1/commands/w/claimedBy',anon.u,x));
+await T('tablet reads commands',true,req('GET','/courts/c1/commands',undefined,d));await T('tablet claims command',true,req('PUT','/courts/c1/commands/w/claimedBy',tab.u,d));
+await T('second tablet cannot claim it too',false,req('PUT','/courts/c1/commands/w/claimedBy',tab2.u,tab2.t));
+await T('stranger deletes command',false,req('DELETE','/courts/c1/commands/w',undefined,x));await T('tablet deletes command',true,req('DELETE','/courts/c1/commands/w',undefined,d));
+await T('admin replaces key',true,req('PUT','/courts/c1/key','ck9',a));await T('admin clears devices',true,req('DELETE','/courts/c1/devices',undefined,a));await T('old tablet refused after replace',false,req('PUT','/matches/k1/state',s1,d));await T('old key refused after replace',false,req('PUT','/courts/c1/devices/'+tab.u,'ck1',d));
 console.log(`rules: ${ok} passed, ${bad} failed`);process.exit(bad?1:0)})();

@@ -691,6 +691,9 @@
   body.role-view #settingsBtn{ display:none; }
   body.role-view #timerBar{ pointer-events:none; }
   body:not(.role-admin) #newGameBtn,
+  body:not(.role-admin) #newMatchBtn,
+  body:not(.role-admin) .adminOnly,
+  body.role-admin .notAdmin,
   body:not(.role-admin) #resetMatch,
   body:not(.role-admin) #endGameBtn,
   body:not(.role-admin) #matchHistoryBtn,
@@ -870,6 +873,35 @@
     }
     .sidebarToggleBtn{ background:#1D2A25; }
   }
+  body.role-view .scoringButtonsRow{ display:none; }
+  /* nothing to time, tally or undo while a court waits for its next match */
+  body.court-idle #timerBar, body.court-idle #miniTable, body.court-idle #undoBtn{ display:none; }
+  #courtIdle{
+    position:fixed; inset:0; z-index:5; background:var(--bg); color:var(--net);
+    display:none; flex-direction:column; align-items:center; justify-content:center; text-align:center;
+  }
+  #courtIdle.show{ display:flex; }
+  #courtIdle h1{ font-family:'Archivo Black', sans-serif; font-size:clamp(40px, 12vmin, 110px); margin:0 0 8px; }
+  #courtIdle p{ font-size:clamp(18px, 4vmin, 34px); opacity:.65; margin:0; }
+  #buttonsModal, #courtLinkModal{
+    position:fixed; inset:0; z-index:210; background:rgba(6,12,10,0.94); overflow-y:auto;
+    display:none; justify-content:center; padding:20px 16px;
+  }
+  #buttonsModal.show, #courtLinkModal.show{ display:flex; }
+  .buttonRow{ border:1px solid rgba(242,239,230,0.15); border-radius:12px; padding:12px 14px; margin-bottom:10px; }
+  .buttonRow.learning{ border-color:var(--teamA); }
+  .buttonRowTop{ display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:17px; font-weight:700; }
+  .buttonAdd, .buttonChip{
+    background:rgba(242,239,230,0.1); color:var(--net); border:none; border-radius:10px; cursor:pointer;
+    min-height:40px; padding:6px 14px; font-family:'Barlow Condensed', sans-serif; font-weight:700; font-size:14px;
+  }
+  .buttonRow.learning .buttonAdd{ background:var(--teamA); color:var(--teamA-ink); }
+  .buttonChips{ display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; font-size:14px; color:rgba(242,239,230,0.6); }
+  #buttonsHint{ min-height:42px; font-size:15px; line-height:1.4; margin:14px 0 0; }
+  #courtLinkHelp{ margin:16px 0; }
+  #courtLinkQr{ display:flex; justify-content:center; min-height:200px; }
+  #courtLinkQr img{ width:200px; height:200px; border-radius:10px; image-rendering:pixelated; }
+  #courtLinkError{ color:#FF6B6B; font-size:14px; }
   #askModal{
     position:fixed; inset:0; z-index:220; background:rgba(6,12,10,0.94);
     display:none; align-items:center; justify-content:center; padding:20px 16px;
@@ -1122,10 +1154,10 @@
 
 <div id="overlay">
   <div class="winTitle" id="winTitle">TEAM A WINS</div>
-  <div class="winSub">Match complete — play again?</div>
+  <div class="winSub">Match complete<span class="adminOnly"> — play again?</span></div>
   <div class="panelBtns">
     <button id="newMatchBtn">Yes, Play Again</button>
-    <button id="dismissOverlayBtn" class="ghostBtn">Not Now</button>
+    <button id="dismissOverlayBtn" class="ghostBtn"><span class="adminOnly">Not Now</span><span class="notAdmin">Close</span></button>
   </div>
 </div>
 
@@ -1143,6 +1175,9 @@
         <button data-v="izzy" class="active">Izzy</button>
         <button data-v="mus">Mus</button>
       </div>
+    </div>
+    <div class="panelBtns scoringButtonsRow">
+      <button id="openButtonsBtn" class="ghostBtn">Scoring Buttons</button>
     </div>
     <div class="shareBlock">
       <div class="setupLabel">Share this scoreboard — umpire (full control)</div>
@@ -1165,6 +1200,55 @@
     <div class="panelBtns">
       <button id="logoutBtn" class="ghostBtn">Log Out</button>
       <button id="closeSettings">Done</button>
+    </div>
+  </div>
+</div>
+
+<div id="courtIdle">
+  <h1 id="courtIdleName">Court</h1>
+  <p>Waiting for the next match</p>
+</div>
+
+<div id="buttonsModal">
+  <div class="panel">
+    <h2>Scoring Buttons</h2>
+    <p class="setupHint">First connect the wrist button in this device's Bluetooth settings. Then choose what each press does.</p>
+    <div class="buttonRow" data-action="a">
+      <div class="buttonRowTop"><span>Point to Team A</span><button class="buttonAdd">Add press</button></div>
+      <div class="buttonChips"></div>
+    </div>
+    <div class="buttonRow" data-action="b">
+      <div class="buttonRowTop"><span>Point to Team B</span><button class="buttonAdd">Add press</button></div>
+      <div class="buttonChips"></div>
+    </div>
+    <div class="buttonRow" data-action="undo">
+      <div class="buttonRowTop"><span>Undo last point</span><button class="buttonAdd">Add press</button></div>
+      <div class="buttonChips"></div>
+    </div>
+    <p id="buttonsHint" role="status"></p>
+    <div class="panelBtns">
+      <button id="closeButtonsBtn">Done</button>
+    </div>
+  </div>
+</div>
+
+<div id="courtLinkModal">
+  <div class="panel">
+    <h2 id="courtLinkTitle">Court link</h2>
+    <div class="segBtns" id="courtLinkKind">
+      <button data-kind="score" class="active">Scoring tablet</button>
+      <button data-kind="view">View-only screen</button>
+    </div>
+    <p class="setupHint" id="courtLinkHelp"></p>
+    <div id="courtLinkQr"></div>
+    <div id="courtLinkError"></div>
+    <div class="panelBtns">
+      <button id="courtLinkNew" class="ghostBtn">Replace Link</button>
+      <button id="courtLinkCopy">Copy Link</button>
+    </div>
+    <div class="panelBtns" style="margin-top:10px;">
+      <button id="courtLinkWatch" class="ghostBtn">Copy Watch Details</button>
+      <button id="courtLinkDone" class="ghostBtn">Done</button>
     </div>
   </div>
 </div>
@@ -1394,6 +1478,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
 <script src="padel-engine.js"></script>
+<script src="qrcode.js"></script>
 <script>
   // ---- Club login (Firebase Auth) ----
   // One shared login for the club/reception device. Umpire and spectator links
@@ -1438,7 +1523,12 @@
   const urlParams = new URLSearchParams(location.search);
   const isViewOnlyLink = urlParams.get('view') === '1';
   const umpireTokenFromURL = urlParams.get('t') || null;
-  let appRole = isViewOnlyLink ? 'view' : (umpireTokenFromURL ? 'umpire' : null);
+  // Permanent court links: ?court=<id>&k=<key> scores whatever is on that court now, and
+  // without the key it's a view-only screen for that court. Set up once per tablet.
+  const courtLinkId = urlParams.get('court') || null;
+  const courtLinkKey = (courtLinkId && !isViewOnlyLink && urlParams.get('k')) || null;
+  const isLinkVisit = !!(isViewOnlyLink || umpireTokenFromURL || courtLinkId);
+  let appRole = isViewOnlyLink ? 'view' : ((umpireTokenFromURL || courtLinkKey) ? 'umpire' : (courtLinkId ? 'view' : null));
 
   // ---- Signed-in database access ----
   // The database rules (firebase/database.rules.json) decide who may read and write;
@@ -1533,6 +1623,7 @@
     try { return new URLSearchParams(location.search).get('m'); } catch(e){ return null; }
   }
   function setMatchIdInURL(id){
+    if (courtLinkId) return; // a court link stays the same whatever match is on
     try {
       const url = new URL(location.href);
       url.searchParams.set('m', id);
@@ -2378,13 +2469,89 @@
             setTimeout(loadCourtsList, 300);
           }
         });
+        const linkBtn = document.createElement('button');
+        linkBtn.className = 'courtRowBtn';
+        linkBtn.textContent = 'Link';
+        linkBtn.addEventListener('click', () => openCourtLinkModal(id, court.name || 'Court'));
         row.appendChild(nameSpan);
+        row.appendChild(linkBtn);
         row.appendChild(renameBtn);
         row.appendChild(delBtn);
         wrap.appendChild(row);
       });
     }).catch(() => { wrap.textContent = 'Couldn\'t load courts.'; });
   }
+  // ---- Court link screen (reception) ----
+  let courtLinkFor = null; // {id, name, key, kind}
+  function courtUrl(c){
+    return 'https://satelife22.github.io/padel-scoreboard/?court=' + encodeURIComponent(c.id) + (c.kind === 'score' ? '&k=' + c.key : '');
+  }
+  function renderCourtLink(){
+    const c = courtLinkFor;
+    document.getElementById('courtLinkTitle').textContent = c.name + ' link';
+    [...document.getElementById('courtLinkKind').children].forEach(b => b.classList.toggle('active', b.dataset.kind === c.kind));
+    document.getElementById('courtLinkHelp').textContent = c.kind === 'score'
+      ? 'Open this once on the court\'s tablet. It always shows the current match here and can score it. Anyone with this link can score on this court.'
+      : 'Always shows the current match on this court. It can\'t change the score.';
+    ['courtLinkNew', 'courtLinkWatch'].forEach(id => { document.getElementById(id).style.display = c.kind === 'score' ? '' : 'none'; });
+    const qrBox = document.getElementById('courtLinkQr');
+    qrBox.innerHTML = '';
+    if (!c.key) return;
+    // Drawn on this device, so the link is never sent to anyone else.
+    const qr = qrcode(0, 'M');
+    qr.addData(courtUrl(c));
+    qr.make();
+    const img = new Image();
+    img.alt = 'QR code for this court link';
+    img.src = qr.createDataURL(6, 12);
+    qrBox.appendChild(img);
+  }
+  async function saveCourtKey(id){
+    const key = genId();
+    const res = await dbFetch(DB_URL + '/courts/' + id + '/key.json', {
+      method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(key)
+    });
+    if (!res.ok) throw new Error('refused');
+    return key;
+  }
+  async function openCourtLinkModal(id, name){
+    const mine = courtLinkFor = {id, name, key: null, kind: 'score'};
+    document.getElementById('courtLinkError').textContent = '';
+    renderCourtLink();
+    document.getElementById('courtLinkModal').classList.add('show');
+    try {
+      mine.key = (await fetchWithTimeout(DB_URL + '/courts/' + id + '/key.json', 8000).then(r => r.json())) || await saveCourtKey(id);
+      if (courtLinkFor === mine) renderCourtLink();
+    } catch(err){ document.getElementById('courtLinkError').textContent = "Couldn't load the link. Check the connection and try again."; }
+  }
+  document.getElementById('courtLinkKind').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-kind]');
+    if (btn){ courtLinkFor.kind = btn.dataset.kind; renderCourtLink(); }
+  });
+  document.getElementById('courtLinkCopy').addEventListener('click', (e) => {
+    if (courtLinkFor.key) copyToClipboard(courtUrl(courtLinkFor), e.currentTarget);
+  });
+  document.getElementById('courtLinkWatch').addEventListener('click', (e) => {
+    const c = courtLinkFor;
+    if (!c.key) return;
+    copyToClipboard('Send a POST request with a JSON body\n\nURL: ' + DB_URL + '/courts/' + c.id + '/commands.json'
+      + '\nTeam A point: ' + JSON.stringify({team: 'a', key: c.key})
+      + '\nTeam B point: ' + JSON.stringify({team: 'b', key: c.key})
+      + '\nUndo: ' + JSON.stringify({action: 'undo', key: c.key}), e.currentTarget);
+  });
+  document.getElementById('courtLinkNew').addEventListener('click', async () => {
+    const c = courtLinkFor;
+    if (!await ask({title: 'Replace this link?', text: 'Tablets and watches using the old link for ' + c.name + ' will stop scoring until you set them up again.', ok: 'Replace', danger: true})) return;
+    try {
+      const key = await saveCourtKey(c.id);
+      await dbFetch(DB_URL + '/courts/' + c.id + '/devices.json', {method: 'DELETE'});
+      c.key = key;
+      renderCourtLink();
+    } catch(err){ document.getElementById('courtLinkError').textContent = "Couldn't replace the link. Check the connection and try again."; }
+  });
+  document.getElementById('courtLinkDone').addEventListener('click', () => {
+    document.getElementById('courtLinkModal').classList.remove('show');
+  });
   document.getElementById('addCourtBtn').addEventListener('click', () => {
     const input = document.getElementById('newCourtName');
     const name = input.value.trim();
@@ -2830,7 +2997,7 @@
   // Link-based visitors (umpire/view) never see the login screen or dashboard,
   // regardless of whether this browser happens to also be signed in as the club
   // elsewhere — they go straight to their match via initialiseApp() below.
-  if (!isViewOnlyLink && !umpireTokenFromURL){
+  if (!isLinkVisit){
     let signInNotice = '';
     fbAuth.onAuthStateChanged(async function(user){
       appRole = user ? 'admin' : null;
@@ -4500,7 +4667,7 @@
 
   document.addEventListener('click', () => { requestWakeLock(); unlockVoice(); }, { once: true, capture: true });
   function scoreboardSyncIsRelevant(){
-    if (isViewOnlyLink || umpireTokenFromURL) return true;
+    if (isLinkVisit) return true;
     const page = document.getElementById('pageMatches');
     return !!(page && page.classList.contains('active'));
   }
@@ -4632,6 +4799,7 @@
     }
     if (typeof remote.rev === 'number') lastKnownRev = remote.rev;
     const voiceOn = state.voiceOn; // personal — keep this device's own setting
+    if (courtLinkId && (remote.courtId || null) !== courtLinkId){ showCourtIdle(); return; } // match moved to another court
     const oldCourtId = state.courtId || null;
     state = Object.assign(freshState(), remote);
     state.voiceOn = voiceOn;
@@ -4679,8 +4847,9 @@
       dbFetch(DB_URL + '/matches/' + matchId + '/state.json').then(r => r.json()).then(handleMatchUpdate).catch(() => {});
     });
 
-    // Only a device that's allowed to score may claim (and delete) a command.
-    if (canControl()) openCommandStream(matchId);
+    // Only a device that's allowed to score may claim (and delete) a command. A court
+    // link listens to its court's own commands instead — see openCourtCommands().
+    if (canControl() && !courtLinkId) openCommandStream(matchId);
   }
   async function openCommandStream(forMatch){
     await umpireReady;
@@ -4784,8 +4953,249 @@
     appRole = 'view';
     applyRoleClasses();
     if (commandStream){ commandStream.close(); commandStream = null; }
-    ask({title: 'View only', text: "This umpire link can't score this match. Ask reception for the current link.", cancel: false});
+    if (courtStream){ courtStream.close(); courtStream = null; }
+    ask({title: 'View only', text: courtLinkId
+      ? 'This court link has been replaced. Open the new one from Settings → Courts at reception.'
+      : "This umpire link can't score this match. Ask reception for the current link.", cancel: false});
   }
+
+  // ---- Permanent court links ----
+  // Exchange the court key for permission to score on this court. Same results as claimUmpire().
+  async function claimCourt(){
+    const base = DB_URL + '/courts/' + encodeURIComponent(courtLinkId);
+    try {
+      // Only readable before the security rules are switched on.
+      const res = await fetch(base + '/key.json');
+      if (res.ok && (await res.json()) !== courtLinkKey) return false;
+      if (!umpireUser) return res.ok ? true : null;
+      const claimed = await fetch(await withAuth(base + '/devices/' + umpireUser.uid + '.json'), {
+        method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(courtLinkKey)
+      });
+      return claimed.ok;
+    } catch(err){ return null; }
+  }
+  async function openCourtLink(){
+    state.courtId = courtLinkId;
+    showCourtIdle();
+    dbFetch(DB_URL + '/courts/' + encodeURIComponent(courtLinkId) + '/name.json').then(r => r.json()).then((name) => {
+      if (name) document.getElementById('courtIdleName').textContent = name;
+    }).catch(() => { /* the heading just stays generic */ });
+    if (courtLinkKey){
+      const claim = async () => {
+        if (!umpireUser) await signInUmpire();
+        const ok = await claimCourt();
+        if (ok === false) dropToViewOnly();
+        else if (ok === true) openCourtCommands();
+        else setTimeout(claim, 3000); // no connection yet — keep trying
+      };
+      umpireReady = claim();
+    }
+    subscribeToActiveMatch(); // delivers the current match straight away, then follows the court
+  }
+  function showCourtIdle(){
+    switchCount++; // cancel any switch still loading
+    if (matchStream){ matchStream.close(); matchStream = null; }
+    const voiceOn = state.voiceOn;
+    state = freshState();
+    state.voiceOn = voiceOn;
+    state.courtId = courtLinkId;
+    matchId = 'idle';
+    lastKnownRev = 0;
+    render(null);
+    updateTimer();
+    document.getElementById('courtIdle').classList.add('show');
+    document.body.classList.add('court-idle');
+  }
+  function hideCourtIdle(){
+    document.getElementById('courtIdle').classList.remove('show');
+    document.body.classList.remove('court-idle');
+  }
+  function courtIsIdle(){ return !!courtLinkId && matchId === 'idle'; }
+
+  // Points sent to the court over the internet — an Apple Watch Shortcut, or a button
+  // hub — as POST {team:'a'|'b', key} or {action:'undo', key} to /courts/<id>/commands.
+  let courtStream = null;
+  async function openCourtCommands(){
+    const base = '/courts/' + encodeURIComponent(courtLinkId) + '/commands';
+    if (courtStream) courtStream.close();
+    const stream = courtStream = new EventSource(await withAuth(DB_URL + base + '.json'));
+    const seen = new Set();
+    const reopen = () => {
+      if (courtStream !== stream) return;
+      stream.close();
+      courtStream = null;
+      setTimeout(() => { if (!courtStream && canControl()) openCourtCommands(); }, 3000);
+    };
+    const handle = async (id, cmd) => {
+      if (!id || id.includes('/') || !cmd || !cmd.key || cmd.claimedBy || seen.has(id)) return;
+      seen.add(id);
+      const usable = cmd.key === courtLinkKey && !courtIsIdle() && !isOldCommand(id);
+      // If two devices are open on this court, only the one whose claim lands counts it.
+      if (usable && umpireUser){
+        const res = await dbFetch(DB_URL + base + '/' + id + '/claimedBy.json', {
+          method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(umpireUser.uid)
+        }).catch(() => null);
+        if (!res || !res.ok) return;
+      }
+      firebaseDelete(base + '/' + id + '.json');
+      if (!usable) return;
+      if (cmd.action === 'undo') undoRemote();
+      else if (cmd.team === 'a' || cmd.team === 'b') addPoint(cmd.team);
+    };
+    stream.addEventListener('auth_revoked', reopen);
+    stream.addEventListener('error', () => { if (stream.readyState === 2) reopen(); });
+    stream.addEventListener('put', (e) => {
+      try {
+        const msg = JSON.parse(e.data);
+        if (msg.path === '/') Object.entries(msg.data || {}).forEach(([id, cmd]) => handle(id, cmd));
+        else handle(msg.path.slice(1), msg.data);
+      } catch(err){ /* ignore malformed event */ }
+    });
+  }
+  // Firebase's own ids start with the time they were created. Anything sent while no
+  // screen was listening is stale, and must not turn into points later on.
+  function isOldCommand(id){
+    const chars = '-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz';
+    if (!/^-[\w-]{19}$/.test(id)) return false;
+    let ts = 0;
+    for (let i = 0; i < 8; i++) ts = ts * 64 + chars.indexOf(id[i]);
+    return Date.now() - ts > 5 * 60 * 1000;
+  }
+
+  // ---- Bluetooth buttons ----
+  // Any button that acts as a keyboard can score. What each press does is learned once
+  // per device on the "Scoring Buttons" screen and remembered in this browser.
+  const BUTTONS_KEY = 'padelScoringButtons';
+  const HOLD_MS = 600, DOUBLE_MS = 350, REPEAT_POINT_MS = 1000;
+  const GESTURE_NAMES = {single: 'press', double: 'double press', hold: 'hold'};
+  let buttonMap = [];
+  try { buttonMap = JSON.parse(localStorage.getItem(BUTTONS_KEY) || '[]'); } catch(e){ buttonMap = []; }
+  if (!Array.isArray(buttonMap)) buttonMap = [];
+  let learningAction = null, learnTimer = null;
+  let press = null;       // the key currently held down
+  let waitingTap = null;  // a finished tap that might become a double press
+  let lastPoint = {};     // per key, so one nervous double tap isn't two points
+  function saveButtons(){ try { localStorage.setItem(BUTTONS_KEY, JSON.stringify(buttonMap)); } catch(e){ /* ignore */ } }
+  function keyIdOf(e){
+    if (['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(e.key)) return null;
+    if (e.code && e.code !== 'Unidentified') return e.code;
+    if (e.key && e.key !== 'Unidentified') return e.key;
+    return e.keyCode ? 'Key ' + e.keyCode : null;
+  }
+  function pairScreenOpen(){ return document.getElementById('buttonsModal').classList.contains('show'); }
+  function buttonsAreLive(e){
+    if (!document.body.classList.contains('show-scoreboard') || !canControl()) return false;
+    if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName || '')) return false;
+    return pairScreenOpen() || !document.querySelector('#settings.show, #askModal.show, #onCourtModal.show');
+  }
+  const wants = (key, gesture) => buttonMap.some(b => b.key === key && b.gesture === gesture);
+  function onGesture(key, gesture){
+    if (pairScreenOpen()){
+      if (learningAction){
+        // One press does one thing: re-using it moves it to the new action.
+        buttonMap = buttonMap.filter(b => !(b.key === key && b.gesture === gesture));
+        buttonMap.push({key, gesture, action: learningAction});
+        saveButtons();
+        stopLearning();
+      } else {
+        const hit = buttonMap.find(b => b.key === key && b.gesture === gesture);
+        const names = {a: 'Point to Team A', b: 'Point to Team B', undo: 'Undo'};
+        buttonHint(hit ? 'Received: ' + names[hit.action] + ' ✓' : 'Received, but that press isn\'t set to anything yet.');
+      }
+      return;
+    }
+    const hit = buttonMap.find(b => b.key === key && b.gesture === gesture);
+    if (!hit || courtIsIdle()) return;
+    if (hit.action === 'undo'){ undoRemote(); return; }
+    const now = Date.now();
+    if (now - (lastPoint[key] || 0) < REPEAT_POINT_MS) return;
+    lastPoint[key] = now;
+    addPoint(hit.action);
+  }
+  function finishTap(key){
+    if (waitingTap && waitingTap.key === key){
+      clearTimeout(waitingTap.timer);
+      waitingTap = null;
+      onGesture(key, 'double');
+      return;
+    }
+    // Only wait for a second press when one would mean something, so a plain
+    // one-press button scores instantly.
+    if (!learningAction && !pairScreenOpen() && !wants(key, 'double')){ onGesture(key, 'single'); return; }
+    if (waitingTap){ clearTimeout(waitingTap.timer); onGesture(waitingTap.key, 'single'); }
+    waitingTap = {key, timer: setTimeout(() => { waitingTap = null; onGesture(key, 'single'); }, DOUBLE_MS)};
+  }
+  document.addEventListener('keydown', (e) => {
+    if (!buttonsAreLive(e)) return;
+    const key = keyIdOf(e);
+    if (!key) return;
+    if (!pairScreenOpen() && !buttonMap.some(b => b.key === key)) return;
+    e.preventDefault(); // no scrolling, and no "clicking" whatever was tapped last
+    if (e.repeat || (press && press.key === key)) return;
+    if (press) clearTimeout(press.timer);
+    press = {key, timer: setTimeout(() => {
+      const held = press; press = null;
+      if (held && (pairScreenOpen() || wants(key, 'hold'))) onGesture(key, 'hold');
+      else if (held) finishTap(key); // some buttons never report being let go
+    }, HOLD_MS)};
+  });
+  document.addEventListener('keyup', (e) => {
+    const key = keyIdOf(e);
+    if (press && press.key === key){
+      clearTimeout(press.timer);
+      press = null;
+      e.preventDefault();
+      finishTap(key);
+    }
+  });
+  function buttonHint(text){ document.getElementById('buttonsHint').textContent = text; }
+  function stopLearning(){
+    learningAction = null;
+    clearTimeout(learnTimer);
+    renderButtons();
+    buttonHint(buttonMap.length ? 'Saved. Press any button now to test it.' : 'Choose “Add press”, then press the button on your wrist.');
+  }
+  function renderButtons(){
+    document.querySelectorAll('#buttonsModal .buttonRow').forEach((row) => {
+      const action = row.dataset.action;
+      row.classList.toggle('learning', learningAction === action);
+      row.querySelector('.buttonAdd').textContent = learningAction === action ? 'Waiting…' : 'Add press';
+      const chips = row.querySelector('.buttonChips');
+      chips.innerHTML = '';
+      buttonMap.filter(b => b.action === action).forEach((b) => {
+        const chip = document.createElement('button');
+        chip.className = 'buttonChip';
+        chip.textContent = b.key + ' · ' + GESTURE_NAMES[b.gesture] + '  ✕';
+        chip.setAttribute('aria-label', 'Remove ' + b.key + ' ' + GESTURE_NAMES[b.gesture]);
+        chip.addEventListener('click', () => { buttonMap = buttonMap.filter(x => x !== b); saveButtons(); stopLearning(); });
+        chips.appendChild(chip);
+      });
+      if (!chips.children.length) chips.textContent = 'Not set';
+    });
+  }
+  document.querySelectorAll('#buttonsModal .buttonAdd').forEach((btn) => btn.addEventListener('click', () => {
+    const action = btn.closest('.buttonRow').dataset.action;
+    if (learningAction === action){ stopLearning(); return; }
+    learningAction = action;
+    btn.blur();
+    renderButtons();
+    buttonHint('Press, double press or hold the button now.');
+    clearTimeout(learnTimer);
+    learnTimer = setTimeout(() => {
+      if (learningAction) buttonHint('Nothing received yet. Check the button is connected in this device\'s Bluetooth settings. Buttons that only change the volume won\'t work here.');
+    }, 8000);
+  }));
+  document.getElementById('openButtonsBtn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    el.settings.classList.remove('show');
+    document.getElementById('buttonsModal').classList.add('show');
+    stopLearning();
+    if (buttonMap.length) buttonHint('Press any button now to test it. Testing doesn\'t change the score.');
+  });
+  document.getElementById('closeButtonsBtn').addEventListener('click', () => {
+    stopLearning();
+    document.getElementById('buttonsModal').classList.remove('show');
+  });
   function adoptMatchState(remote){
     const voiceOn = state.voiceOn;
     state = Object.assign(freshState(), remote);
@@ -4794,8 +5204,8 @@
     if (remote.lastDisplayEvent && remote.lastDisplayEvent.id) lastHandledDisplayEventId = remote.lastDisplayEvent.id;
   }
   async function initialiseApp(){
-    const isLinkToSpecificMatch = !!(umpireTokenFromURL || isViewOnlyLink);
-    if (isLinkToSpecificMatch) return openLinkedMatch();
+    if (courtLinkId) return openCourtLink();
+    if (isLinkVisit) return openLinkedMatch();
     try {
       const activeId = await (await fetchWithTimeout(DB_URL + '/activeMatchId.json', 4000)).json();
       let matchedActive = false;
@@ -4814,12 +5224,12 @@
           }
         }
       }
-      if (!matchedActive && !isLinkToSpecificMatch) resetToFreshMatch();
+      if (!matchedActive) resetToFreshMatch();
     } catch(err){
       // Offline / slow connection — an admin visit still shouldn't display a stale
       // leftover match, so fall back to blank rather than showing whatever was
       // loaded earlier in this session.
-      if (!isLinkToSpecificMatch) resetToFreshMatch();
+      resetToFreshMatch();
     }
     updateShareLink();
     subscribeToMatch();
@@ -4833,19 +5243,20 @@
   // Reception doesn't follow anything — each action there names its match explicitly.
   let activeMatchStream = null;
   function followPath(){
+    if (courtLinkId) return '/courts/' + courtLinkId + '/activeMatchId.json';
     return state.courtId ? '/courts/' + state.courtId + '/activeMatchId.json' : '/activeMatchId.json';
   }
   function subscribeToActiveMatch(){
     if (activeMatchStream) activeMatchStream.close();
     activeMatchStream = null;
-    if (!isViewOnlyLink && !umpireTokenFromURL) return;
+    if (!isLinkVisit) return;
     activeMatchStream = new EventSource(DB_URL + followPath());
     activeMatchStream.addEventListener('put', async (e) => {
       try {
         const msg = JSON.parse(e.data);
         if (msg.path !== '/') return;
         const newActiveId = msg.data;
-        if (!newActiveId) return;
+        if (!newActiveId){ if (courtLinkId && !state.matchOver) showCourtIdle(); return; }
         if (newActiveId === matchId) return; // already there
         await switchToActiveMatch(newActiveId);
       } catch(err){ /* ignore malformed or temporary stream errors */ }
@@ -4867,7 +5278,7 @@
         remoteState = await (await fetchWithTimeout(DB_URL + '/matches/' + newMatchId + '/state.json', 4000)).json();
       }
       if (!remoteState || !remoteState.matchStarted || remoteState.matchOver) return;
-      if ((remoteState.courtId || null) !== (state.courtId || null)) return; // another court's match
+      if ((remoteState.courtId || null) !== (courtLinkId || state.courtId || null)) return; // another court's match
       if (umpireTokenFromURL){
         // Only take the umpire along if this link is good for the new match too (it is
         // after a restart). Retry briefly: the token can land just after the match does.
@@ -4893,6 +5304,7 @@
       }
       history = [];
       overlayDismissed = false;
+      hideCourtIdle();
       updateShareLink();
       subscribeToMatch();
       render(null);
@@ -4918,7 +5330,7 @@
   // Safari tab can sit for a long time, during which a different device may have
   // started an entirely different match.
   async function checkForCurrentActiveMatch(){
-    if (!isViewOnlyLink && !umpireTokenFromURL) return;
+    if (!isLinkVisit) return;
     try {
       const activeId = await (await fetchWithTimeout(DB_URL + followPath(), 4000)).json();
       if (activeId && activeId !== matchId) await switchToActiveMatch(activeId);
@@ -4932,7 +5344,7 @@
   // Umpire and view-only links go straight into their match. Admin (reception)
   // chooses "Open Current Match" or "Start New Game" from the dashboard instead —
   // see the dashboard button handlers above, which call initialiseApp() themselves.
-  if (isViewOnlyLink || umpireTokenFromURL){
+  if (isLinkVisit){
     document.body.classList.add('show-scoreboard');
     initialiseApp();
   }
