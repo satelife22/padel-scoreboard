@@ -555,8 +555,24 @@
   }
   .activeCardLive.isPaused{ color:#FFB020; animation:none; }
   .activeCardLive.isPaused .liveDot{ background:#FFB020; }
-  .activeCardTeams{ font-size:16px; font-weight:700; margin-top:2px; }
-  .activeCardScore{ font-size:32px; font-weight:800; font-family:'Archivo Black', sans-serif; }
+  .scoreTable{ width:100%; border-collapse:collapse; table-layout:fixed; margin:4px 0; }
+  .scoreTable thead th, .scoreTable thead td{ width:34px; padding:0 0 5px; font-size:12px; font-weight:800; letter-spacing:.06em; opacity:.6; text-align:center; }
+  .scoreTable thead td{ width:auto; }
+  .scoreTable thead{ border-bottom:1px solid rgba(242,239,230,0.18); }
+  .scoreTable tbody th{ text-align:left; font-size:16px; font-weight:700; padding:5px 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .scoreTable .team-a th::before, .scoreTable .team-b th::before{ content:''; display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:7px; background:var(--teamA); }
+  .scoreTable .team-b th::before{ background:var(--teamB); }
+  .scoreTable tbody td{ text-align:center; font-size:20px; font-family:'Archivo Black', sans-serif; opacity:.55; }
+  .scoreTable tbody td.current, .scoreTable tbody td.gameScore{ opacity:1; }
+  .scoreTable .gameScore{ border-left:1px solid rgba(242,239,230,0.3); }
+  .scoreTable thead th.gameScore{ width:54px; opacity:1; color:rgba(242,239,230,0.6); }
+  .scoreTable td.tiebreak{ color:#FFD166; }
+  /* narrow match tiles: leave room for the team name even in a third set */
+  .richActiveCard .scoreTable thead th{ width:21px; font-size:11px; letter-spacing:0; }
+  .richActiveCard .scoreTable thead th.gameScore{ width:36px; }
+  .richActiveCard .scoreTable tbody td{ font-size:17px; }
+  .richActiveCard .scoreTable tbody th{ font-size:15px; }
+  .richActiveCard .scoreTable tbody th::before{ width:7px; height:7px; margin-right:5px; }
   .richActiveCard{ max-width:270px; gap:8px; }
   /* Live tiles use the full page width so five courts fit in one row on a 1280px screen. */
   #pageMatches{ max-width:1500px; }
@@ -1717,6 +1733,30 @@
     const m = mins % 60;
     return h + 'h ' + m + 'm';
   }
+  // The same set table the scoreboard shows, plus a column for the game being played.
+  function buildScoreTable(s){
+    const sets = Object.values(s.setHistory || {}).filter(Boolean);
+    const cols = sets.concat([s.games || {a: 0, b: 0}]);
+    const label = (team) => {
+      const p = (s.players && s.players[team]) || [];
+      if (s.servingActive && (p[0] || p[1])) return (p[0] || 'P1') + '/' + (p[1] || 'P2');
+      return (s.names && s.names[team]) || ('Team ' + team.toUpperCase());
+    };
+    const teamRow = team => '<tr class="team-' + team + '"><th scope="row">' + esc(label(team)) + '</th>'
+      + cols.map((c, i) => '<td' + (i === cols.length - 1 ? ' class="current"' : '') + '>' + esc(c[team]) + '</td>').join('')
+      + '<td class="gameScore' + (s.tiebreak ? ' tiebreak' : '') + '">' + esc(s.pts ? s.pts[team] : 0) + '</td></tr>';
+    const table = document.createElement('table');
+    table.className = 'scoreTable';
+    table.innerHTML = '<thead><tr><td></td>' + cols.map((c, i) => '<th scope="col">' + ordinal(i + 1) + '</th>').join('')
+      + '<th scope="col" class="gameScore">' + (s.tiebreak ? 'TB' : 'Game') + '</th></tr></thead>'
+      + '<tbody>' + teamRow('a') + teamRow('b') + '</tbody>';
+    return table;
+  }
+  function matchLengthLine(s){
+    const known = typeof s.startTime === 'number' && s.startTime > 0 && s.startTime <= Date.now() + 60000;
+    return 'Best of ' + (s.setsToWin === 1 ? '1' : '3')
+      + (known ? ' · ' + formatDurationMinutes((Date.now() - s.startTime - (s.totalPausedMs || 0)) / 60000) + ' played' : '');
+  }
   function buildActiveCard(courtName, matchIdForCard, s){
     const card = document.createElement('div');
     card.className = 'receptionCard activeNowCard';
@@ -1734,25 +1774,11 @@
     header.appendChild(courtLabel);
     header.appendChild(liveLabel);
     card.appendChild(header);
-    const names = document.createElement('div');
-    names.className = 'activeCardTeams';
-    names.textContent = (s.names && s.names.a && s.names.b) ? (s.names.a + ' vs ' + s.names.b) : 'Match in progress';
-    card.appendChild(names);
-    const score = document.createElement('div');
-    score.className = 'activeCardScore';
-    score.textContent = s.pts ? (s.pts.a + ' – ' + s.pts.b) : '0 – 0';
-    card.appendChild(score);
-    const gamesLine = document.createElement('div');
-    gamesLine.className = 'cardDetail';
-    gamesLine.textContent = 'Games: ' + (s.games ? (s.games.a + '-' + s.games.b) : '0-0');
-    card.appendChild(gamesLine);
-    if (typeof s.startTime === 'number' && s.startTime > 0 && s.startTime <= Date.now() + 60000){
-      const rawMins = (Date.now() - s.startTime - (s.totalPausedMs || 0)) / 60000;
-      const detail = document.createElement('div');
-      detail.className = 'cardDetail';
-      detail.textContent = formatDurationMinutes(rawMins) + ' played';
-      card.appendChild(detail);
-    }
+    card.appendChild(buildScoreTable(s));
+    const lengthLine = document.createElement('div');
+    lengthLine.className = 'cardDetail liveLength';
+    lengthLine.textContent = matchLengthLine(s);
+    card.appendChild(lengthLine);
     const openBtn = document.createElement('button');
     openBtn.className = 'ghostBtn';
     openBtn.textContent = 'Open Match';
@@ -2015,33 +2041,11 @@
     header.appendChild(liveLabel);
     card.appendChild(header);
 
-    const names = document.createElement('div');
-    names.className = 'activeCardTeams';
-    names.textContent = (s.names && s.names.a && s.names.b) ? (s.names.a + ' vs ' + s.names.b) : 'Match in progress';
-    card.appendChild(names);
-
-    const score = document.createElement('div');
-    score.className = 'activeCardScore';
-    score.textContent = s.pts ? (s.pts.a + ' – ' + s.pts.b) : '0 – 0';
-    card.appendChild(score);
-
-    const gamesLine = document.createElement('div');
-    gamesLine.className = 'cardDetail liveGames';
-    gamesLine.textContent = 'Games: ' + (s.games ? (s.games.a + '-' + s.games.b) : '0-0');
-    card.appendChild(gamesLine);
-
-    const setsLine = document.createElement('div');
-    setsLine.className = 'cardDetail liveSets';
-    setsLine.textContent = 'Sets: ' + (s.sets ? (s.sets.a + '-' + s.sets.b) : '0-0') + ' · Best of ' + (s.setsToWin === 1 ? '1' : '3');
-    card.appendChild(setsLine);
-
-    if (typeof s.startTime === 'number' && s.startTime > 0 && s.startTime <= Date.now() + 60000){
-      const rawMins = (Date.now() - s.startTime - (s.totalPausedMs || 0)) / 60000;
-      const timeLine = document.createElement('div');
-      timeLine.className = 'cardDetail liveTime';
-      timeLine.textContent = formatDurationMinutes(rawMins) + ' played';
-      card.appendChild(timeLine);
-    }
+    card.appendChild(buildScoreTable(s));
+    const lengthLine = document.createElement('div');
+    lengthLine.className = 'cardDetail liveLength';
+    lengthLine.textContent = matchLengthLine(s);
+    card.appendChild(lengthLine);
 
     const scoreGroup = document.createElement('div');
     scoreGroup.className = 'richCardGroup';
@@ -2169,6 +2173,7 @@
   let liveSeen = {};        // match id -> last state read
   let lastLiveIds = null;   // which matches were live at the last check
   let liveTilesLoading = 0;
+  let courtStatusAt = 0;    // when Court Status was last refreshed
   function tileSetupKey(s){ return JSON.stringify([s.courtId || null, s.courtName || null, s.names || null]); }
   function receptionPageShowing(){
     if (!canAdmin() || document.hidden || document.body.classList.contains('show-scoreboard')) return null;
@@ -2181,14 +2186,11 @@
     // Court or names changed: its buttons need rebuilding too.
     if (card.dataset.setup !== tileSetupKey(s)){ refreshOneLiveTile(card.dataset.matchId); return; }
     card.dataset.rev = s.rev;
-    card.querySelector('.activeCardScore').textContent = s.pts.a + ' – ' + s.pts.b;
-    card.querySelector('.liveGames').textContent = 'Games: ' + s.games.a + '-' + s.games.b;
-    card.querySelector('.liveSets').textContent = 'Sets: ' + s.sets.a + '-' + s.sets.b + ' · Best of ' + (s.setsToWin === 1 ? '1' : '3');
+    card.querySelector('.scoreTable').replaceWith(buildScoreTable(s));
+    card.querySelector('.liveLength').textContent = matchLengthLine(s);
     const live = card.querySelector('.activeCardLive');
     live.classList.toggle('isPaused', !!s.paused);
     live.lastChild.textContent = s.paused ? 'PAUSED' : 'LIVE';
-    const time = card.querySelector('.liveTime');
-    if (time) time.textContent = formatDurationMinutes((Date.now() - s.startTime - (s.totalPausedMs || 0)) / 60000) + ' played';
   }
   async function checkLiveMatches(){
     const page = receptionPageShowing();
@@ -2224,8 +2226,8 @@
       const wrap = document.getElementById('dashboardActiveWrap');
       const cards = live.map(id => buildActiveCard(courtNames[id] || seen[id].courtName, id, seen[id]));
       wrap.replaceChildren(...(cards.length ? cards : [emptyCard('No match currently in progress.')]));
+      if (setChanged || Date.now() - courtStatusAt > 30000) refreshCourtStatus(true);
       if (setChanged){
-        refreshCourtStatus(true);
         setTimeout(() => { refreshTodaySummary(true); refreshDashboardCompleted(true); }, 1500);
       }
     }
@@ -2356,6 +2358,7 @@
   // used everywhere else for court availability) rather than a separate check.
   // quiet: a background refresh, so leave what's there until the new version is ready
   function refreshCourtStatus(quiet){
+    courtStatusAt = Date.now();
     const wrap = document.getElementById('courtStatusWrap');
     if (quiet !== true) wrap.innerHTML = '<div class="receptionCardEmpty">Checking courts…</div>';
     (async () => {
@@ -3930,8 +3933,7 @@
     const serverLine = document.createElement('div');
     serverLine.className = 'miniExpandServer';
     if (state.servingActive){
-      const next = serverName();
-      serverLine.textContent = next ? ('🎾 ' + next + ' to serve next') : '';
+      serverLine.textContent = 'Service: ' + teamLabel(state.serveOrder[state.serverIndex].t) + ' 🎾';
     }
 
     const durRow = document.createElement('div');
