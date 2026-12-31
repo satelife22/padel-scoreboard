@@ -693,6 +693,7 @@
   body:not(.role-admin) #newGameBtn,
   body:not(.role-admin) #resetMatch,
   body:not(.role-admin) #endGameBtn,
+  body:not(.role-admin) #matchHistoryBtn,
   body:not(.role-admin) .shareBlock,
   body:not(.role-admin) #logoutBtn{ display:none; }
   #logoutBtn{ background:rgba(255,107,107,0.15) !important; color:#FF6B6B !important; }
@@ -1145,13 +1146,11 @@
     </div>
     <div class="shareBlock">
       <div class="setupLabel">Share this scoreboard — umpire (full control)</div>
-      <img id="qrImg" alt="Scan to open this scoreboard" />
       <div id="shareUrlText"></div>
       <button id="copyLinkBtn" class="ghostBtn">Copy Umpire Link</button>
     </div>
     <div class="shareBlock">
       <div class="setupLabel">Spectator / courtside display (view only)</div>
-      <img id="viewQrImg" alt="Scan to view this scoreboard" />
       <div id="viewUrlText"></div>
       <button id="copyViewLinkBtn" class="ghostBtn">Copy View-Only Link</button>
     </div>
@@ -1435,6 +1434,69 @@
 
   const DB_URL = 'https://padel-scoreboard-8f11c-default-rtdb.asia-southeast1.firebasedatabase.app';
 
+  // Who is visiting — see "Access role" below.
+  const urlParams = new URLSearchParams(location.search);
+  const isViewOnlyLink = urlParams.get('view') === '1';
+  const umpireTokenFromURL = urlParams.get('t') || null;
+  let appRole = isViewOnlyLink ? 'view' : (umpireTokenFromURL ? 'umpire' : null);
+
+  // ---- Signed-in database access ----
+  // The database rules (firebase/database.rules.json) decide who may read and write;
+  // this attaches the visitor's sign-in to each request so they can.
+  //  - Reception uses the club login.
+  //  - An umpire link signs in anonymously and exchanges its ?t= token for permission
+  //    to score that one match. It uses a separate Firebase app instance, so opening an
+  //    umpire link in reception's own browser never signs reception out.
+  //  - View-only links and logged-out visitors send nothing.
+  let umpireUser = null;
+  let umpireReady = Promise.resolve();
+  function currentDbUser(){
+    if (appRole === 'umpire') return umpireUser;
+    return appRole === 'admin' ? fbAuth.currentUser : null;
+  }
+  async function withAuth(url){
+    const user = currentDbUser();
+    if (!user) return url;
+    try { return url + '?auth=' + encodeURIComponent(await user.getIdToken()); } catch(err){ return url; }
+  }
+  // Same as fetch(), signed in. A refused READ throws, so callers take their normal
+  // "couldn't load" path instead of treating the error message as data.
+  async function dbFetch(url, opts){
+    const isRead = !opts || !opts.method || opts.method === 'GET';
+    if (!isRead) await umpireReady;
+    const res = await fetch(await withAuth(url), opts);
+    if (isRead && !res.ok) throw new Error('Database read refused (' + res.status + ')');
+    return res;
+  }
+  function signInUmpire(){
+    let attempt;
+    try {
+      const app = firebase.apps.find(a => a.name === 'Umpire') || firebase.initializeApp(firebase.app().options, 'Umpire');
+      attempt = app.auth().signInAnonymously().then((cred) => { umpireUser = cred.user; });
+    } catch(err){ return Promise.resolve(); }
+    // Never hold scoring up for long: writes are queued and retried anyway.
+    return Promise.race([attempt, new Promise(resolve => setTimeout(resolve, 6000))]).catch(() => {});
+  }
+  // Exchange the link's token for scoring rights on one match. True if it's valid there,
+  // false if it isn't, null if we couldn't tell (offline, or sign-in hasn't finished).
+  async function claimUmpire(id){
+    try {
+      // Only readable before the security rules are switched on.
+      const res = await fetch(DB_URL + '/matches/' + id + '/umpireToken.json');
+      if (res.ok) return (await res.json()) === umpireTokenFromURL ? claimWithSignIn(id).then(() => true) : false;
+    } catch(err){ return null; }
+    return claimWithSignIn(id);
+  }
+  async function claimWithSignIn(id){
+    if (!umpireUser) return null;
+    try {
+      const res = await fetch(await withAuth(DB_URL + '/matches/' + id + '/umpires/' + umpireUser.uid + '.json'), {
+        method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(umpireTokenFromURL)
+      });
+      return res.ok;
+    } catch(err){ return null; }
+  }
+
   // ---- Club branding ----
   // Applies to everyone (login screen, dashboard, and the live scoreboard itself),
   // so it's fetched immediately at boot rather than gated behind any role.
@@ -1450,11 +1512,11 @@
       if (dashLogo) dashLogo.src = b.logoDataUrl;
     }
   }
-  fetch(DB_URL + '/branding.json').then(r => r.json()).then(applyBranding).catch(() => { /* fall back to defaults */ });
+  dbFetch(DB_URL + '/branding.json').then(r => r.json()).then(applyBranding).catch(() => { /* fall back to defaults */ });
 
   // ---- Club settings (default match format) ----
   let clubDefaultSetsToWin = 2; // Best of 3, matches the engine's own default
-  fetch(DB_URL + '/settings.json').then(r => r.json()).then((s) => {
+  dbFetch(DB_URL + '/settings.json').then(r => r.json()).then((s) => {
     if (s && (s.defaultSetsToWin === 1 || s.defaultSetsToWin === 2)) clubDefaultSetsToWin = s.defaultSetsToWin;
   }).catch(() => { /* keep the built-in default */ });
 
@@ -1489,10 +1551,7 @@
   // 'view'   = opened via ?view=1 — read-only, e.g. the courtside iPad.
   // null     = plain visit with no link params and not logged in — locked out
   //            behind the login screen until the club signs in.
-  const urlParams = new URLSearchParams(location.search);
-  const isViewOnlyLink = urlParams.get('view') === '1';
-  const umpireTokenFromURL = urlParams.get('t') || null;
-  let appRole = isViewOnlyLink ? 'view' : (umpireTokenFromURL ? 'umpire' : null);
+  // (The variables themselves are declared next to DB_URL, before the first database call.)
 
   function applyRoleClasses(){
     document.body.classList.remove('role-admin', 'role-umpire', 'role-view');
@@ -1789,9 +1848,9 @@
       // at this match — never blindly clear a court another match might have
       // since claimed.
       if (oldCourtId){
-        const cur = await fetch(DB_URL + '/courts/' + oldCourtId + '/activeMatchId.json').then(r => r.json());
+        const cur = await dbFetch(DB_URL + '/courts/' + oldCourtId + '/activeMatchId.json').then(r => r.json());
         if (cur === matchId){
-          await fetch(DB_URL + '/courts/' + oldCourtId + '/activeMatchId.json', {
+          await dbFetch(DB_URL + '/courts/' + oldCourtId + '/activeMatchId.json', {
             method: 'PUT', headers: {'Content-Type':'application/json'}, body: 'null'
           });
         }
@@ -1987,7 +2046,7 @@
     card.appendChild(matchGroup);
 
     let tok = null;
-    try { tok = await fetch(DB_URL + '/matches/' + matchIdForCard + '/umpireToken.json').then(r => r.json()); } catch(err){ /* share links just won't be available yet */ }
+    try { tok = await dbFetch(DB_URL + '/matches/' + matchIdForCard + '/umpireToken.json').then(r => r.json()); } catch(err){ /* share links just won't be available yet */ }
     const uUrl = shareUrlFor(matchIdForCard, tok);
     const vUrl = viewUrlFor(matchIdForCard);
     const shareGroup = document.createElement('div');
@@ -2275,7 +2334,7 @@
   function refreshDashboardCompleted(){
     const wrap = document.getElementById('dashboardCompletedWrap');
     wrap.innerHTML = ''; wrap.appendChild(emptyCard('Loading…'));
-    fetch(DB_URL + '/history.json').then(r => r.json()).then((data) => {
+    dbFetch(DB_URL + '/history.json').then(r => r.json()).then((data) => {
       if (!data){ wrap.innerHTML = ''; wrap.appendChild(emptyCard('No completed matches yet.')); return; }
       const todayKey = dateKey(Date.now());
       const entries = Object.values(data)
@@ -2290,7 +2349,7 @@
   function loadCourtsList(){
     const wrap = document.getElementById('courtsListWrap');
     wrap.textContent = 'Loading…';
-    fetch(DB_URL + '/courts.json').then(r => r.json()).then((data) => {
+    dbFetch(DB_URL + '/courts.json').then(r => r.json()).then((data) => {
       wrap.innerHTML = '';
       if (!data){ wrap.innerHTML = '<div class="receptionCardEmpty">No courts yet — add one below.</div>'; return; }
       const entries = Object.entries(data).sort((a, b) => (a[1].createdAt || 0) - (b[1].createdAt || 0));
@@ -2365,7 +2424,11 @@
     try {
       secondaryApp = firebase.apps.find(a => a.name === 'Secondary') || firebase.initializeApp(firebase.app().options, 'Secondary');
     } catch(err){ errBox.textContent = 'Could not start a secondary session.'; return; }
-    secondaryApp.auth().createUserWithEmailAndPassword(email, pw).then(() => {
+    secondaryApp.auth().createUserWithEmailAndPassword(email, pw).then(async (cred) => {
+      const res = await dbFetch(DB_URL + '/admins/' + cred.user.uid + '.json', {
+        method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify({email: email, addedAt: Date.now()})
+      });
+      if (!res.ok) throw new Error('Login created but not approved. Remove it in the Firebase console, then add it again.');
       return secondaryApp.auth().signOut();
     }).then(() => {
       errBox.textContent = '';
@@ -2384,7 +2447,7 @@
   let pendingLogoDataUrl = null;
   function loadBrandingIntoForm(){
     pendingLogoDataUrl = null;
-    fetch(DB_URL + '/branding.json').then(r => r.json()).then((b) => {
+    dbFetch(DB_URL + '/branding.json').then(r => r.json()).then((b) => {
       b = b || {};
       document.getElementById('brandingBrandColor').value = b.brandColor || '#8B3916';
       document.getElementById('brandingTeamAColor').value = b.teamAColor || '#D7E85B';
@@ -2415,7 +2478,7 @@
       teamBColor: document.getElementById('brandingTeamBColor').value
     };
     if (pendingLogoDataUrl) payload.logoDataUrl = pendingLogoDataUrl;
-    fetch(DB_URL + '/branding.json').then(r => r.json()).then((existing) => {
+    dbFetch(DB_URL + '/branding.json').then(r => r.json()).then((existing) => {
       const merged = Object.assign({}, existing || {}, payload);
       firebasePut('/branding.json', merged);
       applyBranding(merged);
@@ -2430,7 +2493,7 @@
   function renderCalendar(){
     const wrap = document.getElementById('matchesCalendarWrap');
     wrap.textContent = 'Loading…';
-    fetch(DB_URL + '/history.json').then(r => r.json()).then((raw) => {
+    dbFetch(DB_URL + '/history.json').then(r => r.json()).then((raw) => {
       const data = raw || {};
       const counts = {};
       Object.values(data).forEach(e => { if (e.ts){ const k = dateKey(e.ts); counts[k] = (counts[k] || 0) + 1; } });
@@ -2501,7 +2564,7 @@
     return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   }
   document.getElementById('exportCsvBtn').addEventListener('click', () => {
-    fetch(DB_URL + '/history.json').then(r => r.json()).then((data) => {
+    dbFetch(DB_URL + '/history.json').then(r => r.json()).then((data) => {
       const entries = data ? Object.values(data).sort((a, b) => (b.ts || 0) - (a.ts || 0)) : [];
       const header = ['Date', 'Time', 'Court', 'Team A', 'Team B', 'Sets A', 'Sets B', 'Winner', 'Duration (min)'];
       const rows = entries.map(e => {
@@ -2556,10 +2619,13 @@
     fresh.courtName = sched.courtName;
     fresh.rev = Date.now();
     try {
-      await fetch(DB_URL + '/matches/' + newId + '/state.json', {
+      await dbFetch(DB_URL + '/matches/' + newId + '/umpireToken.json', {
+        method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(genId())
+      });
+      await dbFetch(DB_URL + '/matches/' + newId + '/state.json', {
         method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(fresh)
       });
-      await fetch(DB_URL + '/courts/' + sched.courtId + '/activeMatchId.json', {
+      await dbFetch(DB_URL + '/courts/' + sched.courtId + '/activeMatchId.json', {
         method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(newId)
       });
       // Only remove the booking once the match genuinely exists — a failed write
@@ -2568,8 +2634,9 @@
     } catch(err){ /* try again on the next periodic check */ }
   }
   async function checkScheduledPromotions(){
+    if (!canAdmin()) return;
     try {
-      const data = await fetch(DB_URL + '/scheduled.json').then(r => r.json());
+      const data = await dbFetch(DB_URL + '/scheduled.json').then(r => r.json());
       if (!data) return;
       const now = Date.now();
       let promoted = false;
@@ -2639,7 +2706,7 @@
     const wrap = document.getElementById('dashboardScheduledTodayWrap');
     if (!wrap) return;
     wrap.innerHTML = ''; wrap.appendChild(emptyCard('Loading…'));
-    fetch(DB_URL + '/scheduled.json').then(r => r.json()).then((data) => {
+    dbFetch(DB_URL + '/scheduled.json').then(r => r.json()).then((data) => {
       if (!data){ wrap.innerHTML = ''; wrap.appendChild(emptyCard('Nothing scheduled today.')); return; }
       const todayKey = dateKey(Date.now());
       const entries = Object.entries(data)
@@ -2663,7 +2730,7 @@
     document.getElementById('scheduleTime').value = String(when.getHours()).padStart(2, '0') + ':' + String(when.getMinutes()).padStart(2, '0');
     const courtSel = document.getElementById('scheduleCourt');
     courtSel.innerHTML = '<option value="">Loading courts…</option>';
-    fetch(DB_URL + '/courts.json').then(r => r.json()).then((data) => {
+    dbFetch(DB_URL + '/courts.json').then(r => r.json()).then((data) => {
       courtSel.innerHTML = '';
       if (!data){
         courtSel.innerHTML = '<option value="">No courts set up yet</option>';
@@ -2764,15 +2831,22 @@
   // regardless of whether this browser happens to also be signed in as the club
   // elsewhere — they go straight to their match via initialiseApp() below.
   if (!isViewOnlyLink && !umpireTokenFromURL){
-    fbAuth.onAuthStateChanged(function(user){
+    let signInNotice = '';
+    fbAuth.onAuthStateChanged(async function(user){
       appRole = user ? 'admin' : null;
+      if (user && !(await isApprovedAdmin(user))){
+        signInNotice = 'This login isn\'t approved for reception. Ask an existing admin to add it.';
+        fbAuth.signOut();
+        return;
+      }
       applyRoleClasses();
       if (user){
         hideLoginScreen();
         showAdminDashboard();
       } else {
         hideAdminDashboard();
-        showLoginScreen();
+        showLoginScreen(signInNotice);
+        signInNotice = '';
       }
     });
   } else {
@@ -2791,6 +2865,20 @@
   document.getElementById('loginPassword').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') document.getElementById('loginSubmitBtn').click();
   });
+  // Having a login isn't enough: the rules only let in accounts listed under /admins.
+  async function isApprovedAdmin(user){
+    try {
+      const res = await fetch(await withAuth(DB_URL + '/courts.json'));
+      if (res.status === 401 || res.status === 403) return false;
+      // Before the rules are switched on, list this login so it keeps working afterwards.
+      // Once they are on, only an existing admin can add anyone, so this does nothing.
+      const mine = DB_URL + '/admins/' + user.uid + '.json';
+      if ((await dbFetch(mine).then(r => r.json())) === null){
+        await dbFetch(mine, {method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify({email: user.email || '', addedAt: Date.now()})});
+      }
+    } catch(err){ /* offline — let them in; the rules still guard the data */ }
+    return true;
+  }
   async function loadMatchIntoContext(specificMatchId){
     matchId = specificMatchId;
     setMatchIdInURL(matchId);
@@ -2841,7 +2929,7 @@
   function sendWrite(entry){
     const opts = {method: entry.method, headers: {'Content-Type':'application/json'}};
     if (entry.body !== undefined) opts.body = JSON.stringify(entry.body);
-    return fetch(DB_URL + entry.path, opts);
+    return dbFetch(DB_URL + entry.path, opts);
   }
   function isMatchStateWrite(entry){
     return entry && entry.method === 'PUT' && typeof entry.path === 'string'
@@ -2852,7 +2940,7 @@
     // Non-state writes (commands, history, points, deletes) go through unchanged.
     if (!isMatchStateWrite(entry)) return sendWrite(entry);
     try {
-      const current = await fetch(DB_URL + entry.path).then(r => r.json());
+      const current = await dbFetch(DB_URL + entry.path).then(r => r.json());
       const remoteRev = (current && typeof current.rev === 'number') ? current.rev : 0;
       const queuedRev = (entry.body && typeof entry.body.rev === 'number') ? entry.body.rev : 0;
       if (remoteRev > queuedRev){
@@ -2867,6 +2955,16 @@
       throw err;
     }
   }
+  // A refused write will never succeed, however often it's retried — give up after a
+  // few goes (the first few can be refused while an umpire link is still signing in).
+  function noteWriteResult(entry, r){
+    if (r && r.ok){ pendingWrites = pendingWrites.filter(w => w.id !== entry.id); savePending(pendingWrites); return; }
+    if (r && (r.status === 401 || r.status === 403) && currentDbUser()){
+      entry.refused = (entry.refused || 0) + 1;
+      if (entry.refused >= 5) pendingWrites = pendingWrites.filter(w => w.id !== entry.id);
+      savePending(pendingWrites);
+    }
+  }
   function firebaseWrite(method, path, body){
     // A newer write to the same location always supersedes an older queued one —
     // otherwise a stale retry (e.g. a mid-game update that failed to send earlier)
@@ -2875,19 +2973,29 @@
     const entry = {id: genId(), method, path, body, queuedAt: Date.now()};
     pendingWrites.push(entry);
     savePending(pendingWrites);
-    sendWriteSafely(entry).then(r => {
-      if (r && r.ok){ pendingWrites = pendingWrites.filter(w => w.id !== entry.id); savePending(pendingWrites); }
-    }).catch(() => { /* stays queued — retried below */ });
+    sendNext(entry);
+  }
+  // One save at a time per location. Overlapping saves can land out of order, leaving
+  // an older score on top — so while one is in flight, newer ones wait and only the
+  // latest is sent. A save that hangs is given up after 10s and retried.
+  const savesInFlight = new Set();
+  function sendNext(entry){
+    if (savesInFlight.has(entry.path)) return;
+    savesInFlight.add(entry.path);
+    Promise.race([
+      sendWriteSafely(entry).then(r => noteWriteResult(entry, r)),
+      new Promise(resolve => setTimeout(resolve, 10000))
+    ]).catch(() => { /* stays queued — retried below */ }).then(() => {
+      savesInFlight.delete(entry.path);
+      const newer = pendingWrites.find(w => w.path === entry.path && w.id !== entry.id);
+      if (newer) sendNext(newer);
+    });
   }
   function firebasePut(path, body){ firebaseWrite('PUT', path, body); }
   function firebaseDelete(path){ firebaseWrite('DELETE', path); }
   function retryPendingWrites(){
     if (!pendingWrites.length) return;
-    pendingWrites.slice().forEach(entry => {
-      sendWriteSafely(entry).then(r => {
-        if (r && r.ok){ pendingWrites = pendingWrites.filter(w => w.id !== entry.id); savePending(pendingWrites); }
-      }).catch(() => { /* still offline — try again next tick */ });
-    });
+    pendingWrites.slice().forEach(sendNext);
   }
   setInterval(retryPendingWrites, 4000);
   window.addEventListener('online', retryPendingWrites);
@@ -2913,12 +3021,14 @@
     if (el.playerSetup.classList.contains('show')) return;
     const payload = Object.assign({}, state);
     delete payload.voiceOn; // personal preference — never shared
-    payload.rev = Date.now();
+    // Always newer than anything seen so far, even if this device's clock runs slow.
+    payload.rev = Math.max(Date.now(), lastKnownRev + 1);
     lastKnownRev = payload.rev; // optimistic — we know we're at least this fresh now
     firebasePut('/matches/' + matchId + '/state.json', payload);
+    if (!canAdmin()) return; // which match is on which court is reception's to decide
     // activeMatchId is a current pointer, not historical state — never queue/replay
     // a stale pointer write after a browser wakes up from being backgrounded.
-    fetch(DB_URL + '/activeMatchId.json', {
+    dbFetch(DB_URL + '/activeMatchId.json', {
       method: 'PUT',
       headers: {'Content-Type':'application/json'},
       body: JSON.stringify(matchId)
@@ -2927,7 +3037,7 @@
     // know a specific court is busy and lets scheduled matches on OTHER courts
     // promote themselves without waiting on this one.
     if (state.courtId){
-      fetch(DB_URL + '/courts/' + state.courtId + '/activeMatchId.json', {
+      dbFetch(DB_URL + '/courts/' + state.courtId + '/activeMatchId.json', {
         method: 'PUT',
         headers: {'Content-Type':'application/json'},
         body: JSON.stringify(matchId)
@@ -3327,6 +3437,7 @@
   // to auto-close after a completed game/set (e.g. GAME_SCORE_DISPLAY_MS); omit it
   // for a manual open, which stays open until the person closes it themselves.
   function openMiniExpand(autoHideMs){
+    if (!document.body.classList.contains('show-scoreboard')) return; // never over reception's pages
     closeMiniExpand();
     document.getElementById('miniTableModal').classList.add('show');
     renderMiniExpand();
@@ -3486,7 +3597,7 @@
     state.matchStarted = true;
     history = [];
     overlayDismissed = false;
-    rotateMatchId();
+    rotateMatchId(true); // same contest starting over — the umpire's link keeps working
     markDirty();
     render(null);
     updateTimer();
@@ -3721,7 +3832,7 @@
       td.textContent = msg;
       tr.appendChild(td); tbody.appendChild(tr);
     }
-    fetch(DB_URL + '/history.json').then(r => r.json()).then(data => {
+    dbFetch(DB_URL + '/history.json').then(r => r.json()).then(data => {
       if (!data) { showEmptyRow('No matches recorded yet'); return; }
       const entries = Object.entries(data).map(([key, entry]) => Object.assign({_key: key}, entry))
         .sort((a, b) => (b.ts || 0) - (a.ts || 0));
@@ -3829,6 +3940,7 @@
     e.stopPropagation();
     document.getElementById('confirmModal').classList.remove('show');
     await reloadConfirmTarget();
+    await ensureUmpireToken(); // so the restarted match can keep the same umpire link
     resetMatch();
     const restartedId = matchId;
     el.settings.classList.remove('show');
@@ -3948,26 +4060,24 @@
     shareUrl = shareUrlFor(matchId, umpireToken);
     viewUrl = viewUrlFor(matchId);
     document.getElementById('shareUrlText').textContent = shareUrl;
-    document.getElementById('qrImg').src =
-      'https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=' + encodeURIComponent(shareUrl);
     document.getElementById('viewUrlText').textContent = viewUrl;
-    document.getElementById('viewQrImg').src =
-      'https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=' + encodeURIComponent(viewUrl);
   }
   // Reuses an existing match's token if one's already stored (e.g. reception
   // reopening a match link), otherwise mints and stores a fresh one.
   function ensureUmpireToken(){
-    if (umpireToken){ updateShareLink(); return; }
-    fetchWithTimeout(DB_URL + '/matches/' + matchId + '/umpireToken.json', 4000)
+    if (!canAdmin()) return Promise.resolve(); // tokens are only visible to reception
+    if (umpireToken){ updateShareLink(); return Promise.resolve(); }
+    const forMatch = matchId;
+    return fetchWithTimeout(DB_URL + '/matches/' + forMatch + '/umpireToken.json', 4000)
       .then(r => r.json())
       .then(tok => {
-        if (tok){ umpireToken = tok; }
-        else { umpireToken = genId(); firebasePut('/matches/' + matchId + '/umpireToken.json', umpireToken); }
+        if (!tok){ tok = genId(); firebasePut('/matches/' + forMatch + '/umpireToken.json', tok); }
+        if (forMatch !== matchId) return; // moved on to another match meanwhile
+        umpireToken = tok;
         updateShareLink();
       })
       .catch(() => { updateShareLink(); });
   }
-  ensureUmpireToken();
   function copyToClipboard(text, btn){
     const done = () => { const old = btn.textContent; btn.textContent = 'Copied!'; setTimeout(() => { btn.textContent = old; }, 1500); };
     const fallbackCopy = () => {
@@ -4025,7 +4135,7 @@
     const sel = document.getElementById('setupCourtSelect');
     sel.innerHTML = '<option value="">Loading courts…</option>';
     try {
-      const data = await fetch(DB_URL + '/courts.json').then(r => r.json());
+      const data = await dbFetch(DB_URL + '/courts.json').then(r => r.json());
       sel.innerHTML = '';
       if (!data){
         sel.innerHTML = '<option value="">No courts set up yet</option>';
@@ -4431,7 +4541,7 @@
   function handleFreshCheck(){
     if (firstSync){
       firstSync = false;
-      if (!state.matchStarted) showStartPrompt();
+      if (!state.matchStarted && canAdmin()) showStartPrompt();
     }
   }
   function showStartPrompt(){
@@ -4511,13 +4621,8 @@
       return;
     }
     if (!remote){
-      // On the reception pages there's no scoreboard on screen, so never seed a blank
-      // record, take over /activeMatchId, or pop up "Ready to Play?" over the page.
-      if (!document.body.classList.contains('show-scoreboard')) return;
-      // Nothing at this match's location yet — this device seeds the first record.
-      markDirty();
-      persist();
-      handleFreshCheck();
+      // Nothing saved here. Matches are only ever created by reception finishing the
+      // setup screen, so never write a blank record or prompt to start one.
       return;
     }
     if (typeof remote.rev === 'number' && remote.rev < lastKnownRev){
@@ -4527,8 +4632,10 @@
     }
     if (typeof remote.rev === 'number') lastKnownRev = remote.rev;
     const voiceOn = state.voiceOn; // personal — keep this device's own setting
+    const oldCourtId = state.courtId || null;
     state = Object.assign(freshState(), remote);
     state.voiceOn = voiceOn;
+    if ((state.courtId || null) !== oldCourtId) subscribeToActiveMatch(); // moved court
     render(null); // repaint only — no voice announcement for changes made on other devices
     updateTimer();
     handleSharedDisplayEvent(state.lastDisplayEvent);
@@ -4569,10 +4676,27 @@
     });
     matchStream.addEventListener('patch', () => {
       // A partial update slipped through — fall back to a plain read to stay correct.
-      fetch(DB_URL + '/matches/' + matchId + '/state.json').then(r => r.json()).then(handleMatchUpdate).catch(() => {});
+      dbFetch(DB_URL + '/matches/' + matchId + '/state.json').then(r => r.json()).then(handleMatchUpdate).catch(() => {});
     });
 
-    commandStream = new EventSource(DB_URL + '/matches/' + matchId + '/commands.json');
+    // Only a device that's allowed to score may claim (and delete) a command.
+    if (canControl()) openCommandStream(matchId);
+  }
+  async function openCommandStream(forMatch){
+    await umpireReady;
+    const url = await withAuth(DB_URL + '/matches/' + forMatch + '/commands.json');
+    if (forMatch !== matchId || !matchStream) return; // switched match while signing in
+    if (commandStream) commandStream.close();
+    const stream = commandStream = new EventSource(url);
+    // A sign-in lasts an hour; reconnect with a fresh one when it runs out.
+    const reopen = () => {
+      if (commandStream !== stream) return;
+      stream.close();
+      commandStream = null;
+      setTimeout(() => { if (!commandStream && forMatch === matchId && matchStream) openCommandStream(forMatch); }, 3000);
+    };
+    commandStream.addEventListener('auth_revoked', reopen);
+    commandStream.addEventListener('error', () => { if (stream.readyState === 2) reopen(); });
     commandStream.addEventListener('put', (e) => {
       try {
         const msg = JSON.parse(e.data);
@@ -4603,11 +4727,13 @@
   // Switch to a brand-new match: fresh Firebase location, fresh URL/QR, fresh streams.
   // Used whenever a genuinely new contest begins (Start New Game / Restart Match /
   // Quick Start) so each match's history and command backlog stay properly isolated.
-  function rotateMatchId(){
+  function rotateMatchId(keepUmpireLink){
+    const keptToken = keepUmpireLink ? umpireToken : null;
     matchId = genId();
     setMatchIdInURL(matchId);
     lastKnownRev = 0;
-    umpireToken = null; // this is a brand-new match — never reuse the old one's token
+    umpireToken = keptToken; // null for a brand-new match — never reuse the old one's token
+    if (keptToken) firebasePut('/matches/' + matchId + '/umpireToken.json', keptToken);
     ensureUmpireToken();
     subscribeToMatch();
   }
@@ -4620,7 +4746,7 @@
   function fetchWithTimeout(url, ms){
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), ms);
-    return fetch(url, {signal: controller.signal}).finally(() => clearTimeout(timer));
+    return dbFetch(url, {signal: controller.signal}).finally(() => clearTimeout(timer));
   }
 
   function resetToFreshMatch(){
@@ -4631,8 +4757,45 @@
     state.voiceOn = voiceOn;
     lastKnownRev = 0;
   }
+  // Umpire and view-only links open the match they were made for — not whichever match
+  // was touched last, which could be on another court.
+  async function openLinkedMatch(){
+    if (appRole === 'umpire'){
+      const claim = async () => {
+        if (!umpireUser) await signInUmpire();
+        const forMatch = matchId;
+        const ok = await claimUmpire(forMatch);
+        if (forMatch !== matchId || appRole !== 'umpire') return;
+        if (ok === false) dropToViewOnly();
+        if (ok === null) setTimeout(claim, 3000); // no connection yet — keep trying
+      };
+      umpireReady = claim();
+    }
+    try {
+      const linked = await (await fetchWithTimeout(DB_URL + '/matches/' + matchId + '/state.json', 8000)).json();
+      if (linked) adoptMatchState(linked);
+    } catch(err){ /* the live stream below fills it in once the connection is back */ }
+    subscribeToMatch();
+    subscribeToActiveMatch();
+    render(null);
+    updateTimer();
+  }
+  function dropToViewOnly(){
+    appRole = 'view';
+    applyRoleClasses();
+    if (commandStream){ commandStream.close(); commandStream = null; }
+    ask({title: 'View only', text: "This umpire link can't score this match. Ask reception for the current link.", cancel: false});
+  }
+  function adoptMatchState(remote){
+    const voiceOn = state.voiceOn;
+    state = Object.assign(freshState(), remote);
+    state.voiceOn = voiceOn;
+    lastKnownRev = (typeof remote.rev === 'number') ? remote.rev : 0;
+    if (remote.lastDisplayEvent && remote.lastDisplayEvent.id) lastHandledDisplayEventId = remote.lastDisplayEvent.id;
+  }
   async function initialiseApp(){
     const isLinkToSpecificMatch = !!(umpireTokenFromURL || isViewOnlyLink);
+    if (isLinkToSpecificMatch) return openLinkedMatch();
     try {
       const activeId = await (await fetchWithTimeout(DB_URL + '/activeMatchId.json', 4000)).json();
       let matchedActive = false;
@@ -4665,32 +4828,57 @@
     updateTimer();
   }
 
-  // Live subscription to /activeMatchId itself — so if a DIFFERENT device starts a new
-  // match, every other open scoreboard follows it automatically, without needing a
-  // refresh or an explicit share link. This is what makes /activeMatchId the single
-  // source of truth for which match is "the" live match across all devices.
+  // A courtside screen or umpire phone follows ITS OWN COURT: when reception starts or
+  // restarts a match there, it moves to the new one. It never follows other courts.
+  // Reception doesn't follow anything — each action there names its match explicitly.
   let activeMatchStream = null;
+  function followPath(){
+    return state.courtId ? '/courts/' + state.courtId + '/activeMatchId.json' : '/activeMatchId.json';
+  }
   function subscribeToActiveMatch(){
     if (activeMatchStream) activeMatchStream.close();
-    activeMatchStream = new EventSource(DB_URL + '/activeMatchId.json');
+    activeMatchStream = null;
+    if (!isViewOnlyLink && !umpireTokenFromURL) return;
+    activeMatchStream = new EventSource(DB_URL + followPath());
     activeMatchStream.addEventListener('put', async (e) => {
       try {
         const msg = JSON.parse(e.data);
         if (msg.path !== '/') return;
         const newActiveId = msg.data;
         if (!newActiveId) return;
-        if (newActiveId === matchId) return; // our own write echoing back — already there
+        if (newActiveId === matchId) return; // already there
         await switchToActiveMatch(newActiveId);
       } catch(err){ /* ignore malformed or temporary stream errors */ }
     });
   }
 
   // Switch this device over to a different match that just became active elsewhere.
+  let switchCount = 0;
   async function switchToActiveMatch(newMatchId){
     if (!newMatchId || newMatchId === matchId) return;
+    const thisSwitch = ++switchCount; // a later switch replaces this one
     try {
-      const remoteState = await (await fetchWithTimeout(DB_URL + '/matches/' + newMatchId + '/state.json', 4000)).json();
+      // The court can point at a new match a moment before that match has saved, so
+      // give it a few seconds to appear.
+      let remoteState = null;
+      for (let i = 0; i < 6 && !(remoteState && remoteState.matchStarted); i++){
+        if (i) await new Promise(resolve => setTimeout(resolve, 700));
+        if (thisSwitch !== switchCount) return;
+        remoteState = await (await fetchWithTimeout(DB_URL + '/matches/' + newMatchId + '/state.json', 4000)).json();
+      }
       if (!remoteState || !remoteState.matchStarted || remoteState.matchOver) return;
+      if ((remoteState.courtId || null) !== (state.courtId || null)) return; // another court's match
+      if (umpireTokenFromURL){
+        // Only take the umpire along if this link is good for the new match too (it is
+        // after a restart). Retry briefly: the token can land just after the match does.
+        let ok = false;
+        for (let i = 0; i < 4 && !ok; i++){
+          if (i) await new Promise(resolve => setTimeout(resolve, 1000));
+          ok = (await claimUmpire(newMatchId)) === true;
+        }
+        if (!ok || thisSwitch !== switchCount) return;
+        if (appRole !== 'umpire'){ appRole = 'umpire'; applyRoleClasses(); }
+      }
       // A point on another court must not swap its match (and score) into a new game
       // that's still being set up here.
       if (el.playerSetup.classList.contains('show')) return;
@@ -4730,14 +4918,12 @@
   // Safari tab can sit for a long time, during which a different device may have
   // started an entirely different match.
   async function checkForCurrentActiveMatch(){
+    if (!isViewOnlyLink && !umpireTokenFromURL) return;
     try {
-      const activeId = await (await fetchWithTimeout(DB_URL + '/activeMatchId.json', 4000)).json();
-      if (activeId && activeId !== matchId){
-        await switchToActiveMatch(activeId);
-        return;
-      }
+      const activeId = await (await fetchWithTimeout(DB_URL + followPath(), 4000)).json();
+      if (activeId && activeId !== matchId) await switchToActiveMatch(activeId);
       subscribeToMatch();
-      fetch(DB_URL + '/matches/' + matchId + '/state.json').then(r => r.json()).then(handleMatchUpdate).catch(() => {});
+      dbFetch(DB_URL + '/matches/' + matchId + '/state.json').then(r => r.json()).then(handleMatchUpdate).catch(() => {});
     } catch(err){
       subscribeToMatch();
     }
