@@ -187,8 +187,6 @@ window.TournamentsPage = (function () {
       <div>${btn('deleteT', 'Delete tournament', { cls: 'danger' })}</div>`;
   }
 
-  // Court scoring today covers full sets with advantage. Other formats can be planned now.
-  const scoredToday = c => c.sport === 'padel' && c.rules.point === 'adv' && L.plan(c.sport, c.rules, c.n).stages.every(s => !s.matches || ['set1', 'bo3'].includes(c.rules[s.key]));
   function rulesTab() {
     const c = comp(), r = c.rules, p = L.plan(c.sport, r, c.n), now = L.samePreset(c.sport, r), groups = r.structure === 'groups';
     const mine = Object.entries(presets).filter(x => x[1] && x[1].sport === c.sport);
@@ -202,8 +200,7 @@ window.TournamentsPage = (function () {
         ${groups || r.structure === 'plate' ? option('3rd place match', pills('rule', 'third', r.third, [[true, 'Yes'], [false, 'No']])) : ''}
         ${groups || r.structure === 'robin' ? option('If teams are level', pills('rule', 'rank', r.rank, [['diff', c.sport === 'padel' ? 'Games difference' : 'Points difference'], ['pct', c.sport === 'padel' ? '% of games won' : '% of points won']]) + '<p class="tnDim" style="margin-top:6px">Used after wins, then who won when they met.</p>') : ''}</div>
       <div class="tnCard"><h2 style="margin-bottom:14px">Scoring</h2>${option(c.sport === 'padel' ? 'At deuce' : 'Who can score', pills('rule', 'point', r.point, L.POINTS[c.sport].map(x => [x.id, x.label])))}<p class="tnDim" style="margin:8px 0 14px">${esc(point.note)}</p>
-        ${p.stages.map(s => `<div class="tnStage${s.matches ? '' : ' off'}"><div><strong>${esc(s.name)}</strong><div class="tnDim">${s.matches ? count(s.matches, 'match', 'matches') + ', about ' + s.mins + ' min each' : 'No matches'}</div></div><select data-field="stage" data-k="${s.key}" aria-label="Scoring for ${esc(s.name)}">${L.SCORING[c.sport].map(x => `<option value="${x.id}"${r[s.key] === x.id ? ' selected' : ''}>${esc(x.label)}</option>`).join('')}</select></div>`).join('')}
-        ${scoredToday(c) ? '' : '<p class="tnWarn">You can plan with these rules now. Scoring them on the courts is coming in the next update.</p>'}</div></div>
+        ${p.stages.map(s => `<div class="tnStage${s.matches ? '' : ' off'}"><div><strong>${esc(s.name)}</strong><div class="tnDim">${s.matches ? count(s.matches, 'match', 'matches') + ', about ' + s.mins + ' min each' : 'No matches'}</div></div><select data-field="stage" data-k="${s.key}" aria-label="Scoring for ${esc(s.name)}">${L.SCORING[c.sport].map(x => `<option value="${x.id}"${r[s.key] === x.id ? ' selected' : ''}>${esc(x.label)}</option>`).join('')}</select></div>`).join('')}</div></div>
       <div class="tnCard tnFigures"><div><b>${count(p.matches, 'match', 'matches')}</b><span>${esc(p.summary)}</span></div><div><b>${count(Math.round(p.minutes / 60), 'court hour')}</b><span>Estimated, for this competition</span></div><div><b>${p.least} or more</b><span>Matches for every team</span></div></div>
       <div class="tnWrap">${btn('copyRules', 'Copy rules to other competitions', { off: comps().length < 2 })}${btn('savePreset', 'Save as my preset')}</div>`;
   }

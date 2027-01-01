@@ -1,46 +1,17 @@
 /*
  * Tournament logic: competition rules, team lists and draws. No screen or database code,
  * so it can be tested on its own (tests/tournament.test.js). The screens are in
- * tournaments.js; point-by-point scoring is padel-engine.js, which this does not touch.
+ * tournaments.js; the scoring formats are in match-formats.js.
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.TournamentLogic = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./match-formats.js'));
+  else root.TournamentLogic = factory(root.MatchFormats);
+})(typeof self !== 'undefined' ? self : this, function (Formats) {
   'use strict';
 
   const MIN_TEAMS = 3, MAX_TEAMS = 128;
 
-  // Ways to play one match. mins = time on court including changeover. Padel sets are based
-  // on this club's own matches; the pickleball figures are estimates.
-  const SCORING = {
-    padel: [
-      { id: 'set1', label: 'One full set', mins: 40 },
-      { id: 'short2', label: 'Two short sets, then a 10-point tiebreak', mins: 55 },
-      { id: 'pro9', label: 'One set to 9 games', mins: 50 },
-      { id: 'bo3tb', label: 'Best of 3, with a 10-point tiebreak as the third set', mins: 75 },
-      { id: 'bo3', label: 'Best of 3 full sets', mins: 90 },
-      { id: 'timed', label: '20 minutes, most games wins', mins: 25 }
-    ],
-    pickle: [
-      { id: 'g11', label: 'One game to 11', mins: 20 },
-      { id: 'g15', label: 'One game to 15', mins: 25 },
-      { id: 'g21', label: 'One game to 21', mins: 35 },
-      { id: 'b11', label: 'Best of 3 games to 11', mins: 50 },
-      { id: 'b15', label: 'Best of 3 games to 15', mins: 65 }
-    ]
-  };
-  const POINTS = {
-    padel: [
-      { id: 'adv', label: 'Advantage', note: 'Win by two points after deuce.' },
-      { id: 'golden', label: 'Golden point', note: 'One deciding point at the first deuce.' },
-      { id: 'star', label: 'Star Point', note: 'One deciding point after two advantages.' }
-    ],
-    pickle: [
-      { id: 'side', label: 'Serving team', note: 'Only the serving team scores. Win by 2.' },
-      { id: 'rally', label: 'Every rally', note: 'Every rally scores a point. Win by 2.' }
-    ]
-  };
+  const SCORING = Formats.SCORING, POINTS = Formats.POINTS;
   const STRUCTURES = [
     { id: 'groups', label: 'Groups, then knockouts' },
     { id: 'plate', label: 'Knockout and plate' },
