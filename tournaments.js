@@ -1,22 +1,25 @@
 /*
  * Reception's Tournaments page: set up an event, choose each competition's rules, enter
  * teams and make the draw. index.html calls TournamentsPage.init() once with the helpers
- * it needs, then open() whenever the page is shown. The maths is in tournament-logic.js.
+ * it needs, then open() whenever the page is shown. The maths is in tournament-logic.js
+ * and tournament-schedule.js.
  *
- * Saved under /tournaments/<id>: `info` (dates, courts, limits) and `comps/<id>` (rules,
- * teams, draw), each with its own `rev` so two reception devices can't silently
+ * Saved under /tournaments/<id>: `info` (dates, courts, limits), `comps/<id>` (rules,
+ * teams, draw) and `schedule` (when and where each match is), each with its own `rev` so two reception devices can't silently
  * overwrite each other. Saved rule sets are under /tournamentPresets.
  */
 window.TournamentsPage = (function () {
   'use strict';
   const L = window.TournamentLogic;
   const COLOURS = ['#F2EFE6', '#EBA57D', '#62BDB4', '#B7A6E8', '#8FC1F0', '#E3C15A'];
-  const TABS = [['setup', 'Setup'], ['rules', 'Rules'], ['teams', 'Teams'], ['draw', 'Draw']];
+  const S = window.TournamentSchedule;
+  const TABS = [['setup', 'Setup'], ['rules', 'Rules'], ['teams', 'Teams'], ['draw', 'Draw'], ['schedule', 'Schedule']];
   const SPORT = { padel: 'Padel', pickle: 'Pickleball' };
   const device = Math.random().toString(36).slice(2);
   let app = null, root = null, loadNo = 0;
   let list = null, loadError = false, presets = {}, clubCourts = {};
   let cur = null, tab = 'setup', compId = null, swapping = false, swapFirst = null;
+  let day = null, only = null; // the day and competition being looked at on the Schedule tab
 
   const esc = s => app.esc(s);
   const count = (n, one, many) => n + ' ' + (n === 1 ? one : (many || one + 's'));
@@ -65,7 +68,8 @@ window.TournamentsPage = (function () {
     return out;
   }
   function tidyTournament(id, t) {
-    const out = { id, info: tidyInfo(t.info), comps: {} };
+    const s = t.schedule || {};
+    const out = { id, info: tidyInfo(t.info), comps: {}, schedule: Object.assign({}, s, { items: s.items || {}, rev: s.rev || 0 }) };
     Object.entries(t.comps || {}).forEach(([cid, c]) => { if (c && c.name) out.comps[cid] = tidyComp(c); });
     return out;
   }
@@ -90,7 +94,7 @@ window.TournamentsPage = (function () {
   const unsaved = new Map();
   let saving = false, retryTimer = null, note = '';
   function setNote(text, cls) { note = text ? `<span class="${cls}">${esc(text)}</span>` : ''; const el = document.getElementById('tnStatus'); if (el) el.innerHTML = note; }
-  // part = 'info' or a competition's id
+  // part = 'info', 'schedule' or a competition's id
   function save(part) {
     unsaved.set(cur.id + '/' + part, { t: cur, part });
     setNote('Saving…', 'tnDim');
@@ -120,9 +124,10 @@ window.TournamentsPage = (function () {
     setNote('Saved', 'tnGood');
   }
   async function saveOne(job) {
-    const thing = job.part === 'info' ? job.t.info : job.t.comps[job.part];
+    const own = job.part === 'info' || job.part === 'schedule'; // not inside comps
+    const thing = own ? job.t[job.part] : job.t.comps[job.part];
     if (!thing) return true; // removed in the meantime
-    const path = '/tournaments/' + job.t.id + (job.part === 'info' ? '/info' : '/comps/' + job.part);
+    const path = '/tournaments/' + job.t.id + (own ? '/' : '/comps/') + job.part;
     const there = await read(path), rev = there ? there.rev || 0 : 0;
     // A save that timed out may still have arrived: our own mark on it means carry on.
     if (rev !== thing.rev && !(there && there.by === device)) return false;
@@ -156,7 +161,7 @@ window.TournamentsPage = (function () {
   }
   function tournamentView() {
     const courts = Object.values(cur.info.courts).filter(c => c.padel || c.pickle).length;
-    const body = tab === 'setup' ? setupTab() : !comp() ? '<div class="tnCard"><p>Add a competition on the Setup tab first.</p></div>' : compPicker() + ({ rules: rulesTab, teams: teamsTab, draw: drawTab })[tab]();
+    const body = tab === 'setup' ? setupTab() : tab === 'schedule' && comp() ? scheduleTab() : !comp() ? '<div class="tnCard"><p>Add a competition on the Setup tab first.</p></div>' : compPicker() + ({ rules: rulesTab, teams: teamsTab, draw: drawTab })[tab]();
     return `<div>${btn('back', '‹ All tournaments', { cls: 'link' })}
       <div class="tnBar"><div><h1 id="tnTitle">${esc(cur.info.name)}</h1><p class="tnDim"><span id="tnDates">${esc(dateRange(cur.info))}</span> · ${count(courts, 'court')} <span id="tnStatus" role="status">${note}</span></p></div>
       <nav class="tnTabs" aria-label="Tournament">${TABS.map(([v, l]) => btn('tab', l, { v, on: tab === v })).join('')}</nav></div></div>${body}`;
@@ -198,11 +203,20 @@ window.TournamentsPage = (function () {
         ${option('Structure', pills('rule', 'structure', r.structure, L.STRUCTURES.map(s => [s.id, s.label])))}
         ${groups ? option('Group size', pills('rule', 'size', r.size, [[3, 3], [4, 4], [5, 5], [6, 6]])) + option('Go through', pills('rule', 'through', r.through, [[1, 'Top 1'], [2, 'Top 2']])) + option('Silver draw for the rest', pills('rule', 'silver', r.silver, [[true, 'Yes'], [false, 'No']])) : ''}
         ${groups || r.structure === 'plate' ? option('3rd place match', pills('rule', 'third', r.third, [[true, 'Yes'], [false, 'No']])) : ''}
+        ${courtOption(c)}
         ${groups || r.structure === 'robin' ? option('If teams are level', pills('rule', 'rank', r.rank, [['diff', c.sport === 'padel' ? 'Games difference' : 'Points difference'], ['pct', c.sport === 'padel' ? '% of games won' : '% of points won']]) + '<p class="tnDim" style="margin-top:6px">Used after wins, then who won when they met.</p>') : ''}</div>
       <div class="tnCard"><h2 style="margin-bottom:14px">Scoring</h2>${option(c.sport === 'padel' ? 'At deuce' : 'Who can score', pills('rule', 'point', r.point, L.POINTS[c.sport].map(x => [x.id, x.label])))}<p class="tnDim" style="margin:8px 0 14px">${esc(point.note)}</p>
         ${p.stages.map(s => `<div class="tnStage${s.matches ? '' : ' off'}"><div><strong>${esc(s.name)}</strong><div class="tnDim">${s.matches ? count(s.matches, 'match', 'matches') + ', about ' + s.mins + ' min each' : 'No matches'}</div></div><select data-field="stage" data-k="${s.key}" aria-label="Scoring for ${esc(s.name)}">${L.SCORING[c.sport].map(x => `<option value="${x.id}"${r[s.key] === x.id ? ' selected' : ''}>${esc(x.label)}</option>`).join('')}</select></div>`).join('')}</div></div>
       <div class="tnCard tnFigures"><div><b>${count(p.matches, 'match', 'matches')}</b><span>${esc(p.summary)}</span></div><div><b>${count(Math.round(p.minutes / 60), 'court hour')}</b><span>Estimated, for this competition</span></div><div><b>${p.least} or more</b><span>Matches for every team</span></div></div>
       <div class="tnWrap">${btn('copyRules', 'Copy rules to other competitions', { off: comps().length < 2 })}${btn('savePreset', 'Save as my preset')}</div>`;
+  }
+
+  // Which courts this competition may use. None picked means all of its sport's courts.
+  function courtOption(c) {
+    const ids = S.sortedCourts(cur.info).filter(id => cur.info.courts[id][c.sport]);
+    if (ids.length < 2) return '';
+    const some = ids.some(id => (c.courts || {})[id]);
+    return option('Courts', `<div class="tnWrap">${btn('compCourt', 'Any', { v: '', on: !some })}${ids.map(id => btn('compCourt', esc(cur.info.courts[id].name), { v: id, on: !!(c.courts || {})[id] })).join('')}</div>`);
   }
 
   const sortedTeams = c => Object.entries(teamsOf(c)).sort((a, b) => (a[1].seed || 999) - (b[1].seed || 999) || (a[1].order || 0) - (b[1].order || 0));
@@ -237,6 +251,97 @@ window.TournamentsPage = (function () {
       <div class="tnGroups">${cards.join('')}</div>`;
   }
 
+  // ---- schedule ----
+  const clock = mins => pad(Math.floor(mins / 60)) + ':' + pad(mins % 60);
+  // Everything the Schedule tab and its pop-up need to describe matches.
+  function scheduleView() {
+    const all = S.allMatches(cur.comps), byId = {}, labels = {};
+    all.matches.forEach(m => { byId[m.id] = m; });
+    Object.entries(cur.comps).forEach(([id, c]) => { labels[id] = L.teamLabels(teamsOf(c)); });
+    const sides = m => m.sides.map(s => S.sideName(s, m, cur.comps, byId, labels));
+    const title = m => cur.comps[m.comp].name + ', ' + m.title[0].toLowerCase() + m.title.slice(1);
+    const name = m => (m.known ? sides(m).join(' v ') + ' (' + title(m) + ')' : title(m));
+    return { matches: all.matches, left: all.left, byId, sides, title, name };
+  }
+  const problemsIn = (v, items) => S.check(v.matches, items, cur.comps, cur.info, v.name);
+  function scheduleTab() {
+    const s = cur.schedule, v = scheduleView(), days = S.openDays(cur.info), built = !!s.key;
+    const leftOut = v.left.length ? `<p class="tnWarn">${esc(v.left.map(id => cur.comps[id].name).join(', '))} ${v.left.length === 1 ? 'isn’t' : 'aren’t'} included until ${v.left.length === 1 ? 'its' : 'their'} draw is made or redrawn.</p>` : '';
+    const finals = days.length > 1 ? option('Semi-finals and finals', `<div class="tnWrap">${btn('finalsLast', 'Keep for the last day', { v: 'yes', on: s.finalsLast !== false })}${btn('finalsLast', 'As soon as possible', { v: '', on: s.finalsLast === false })}</div>`) : '';
+    if (!built) return `<div class="tnCard tnStack"><h2>No schedule yet</h2><p>${v.matches.length ? `This will give all ${count(v.matches.length, 'match', 'matches')} a court and a time, with ${cur.info.rest} minutes’ rest between matches.` : 'Make the draws first, then build the schedule here.'}</p>${leftOut}${finals}<div>${btn('buildSchedule', 'Build the schedule', { cls: 'main', off: !v.matches.length })}</div></div>`;
+    const placed = v.matches.filter(m => s.items[m.id]), missing = v.matches.filter(m => !s.items[m.id]), problems = problemsIn(v, s.items);
+    const bad = placed.filter(m => problems[m.id]), moved = placed.filter(m => s.items[m.id].p), old = s.key !== S.scheduleKey(cur.comps, cur.info);
+    const summary = missing.length ? `<strong class="tnBad">${count(missing.length, 'match doesn’t', 'matches don’t')} fit.</strong> ${placed.length} of ${v.matches.length} are placed. Add a court or more hours, shorten the matches, or take fewer teams, then rebuild.`
+      : bad.length ? `<strong class="tnWarn">${count(bad.length, 'match needs', 'matches need')} a look.</strong> All ${v.matches.length} are placed.`
+        : `<strong class="tnGood">All ${count(v.matches.length, 'match', 'matches')} placed.</strong> Nobody is double-booked, everyone gets at least ${cur.info.rest} minutes between matches, and no player has more than ${count(cur.info.dailyLimit, 'group match', 'group matches')} in a day.`;
+    if (!days.some(d => d.date === day)) day = (days[0] || {}).date || null;
+    if (only && !cur.comps[only]) only = null;
+    return `${old ? `<div class="tnCard tnBar" role="alert" style="border-color:var(--tn-warn)"><p class="tnWarn">The draws, rules, days or courts have changed since this schedule was built.</p>${btn('buildSchedule', 'Rebuild', { cls: 'main' })}</div>` : ''}
+      <div class="tnCard tnStack"><p style="font-size:19px">${summary}</p>${leftOut}
+        ${s.finalsMoved ? '<p class="tnWarn">There wasn’t room to keep every semi-final and final for the last day, so some are earlier.</p>' : ''}${finals}
+        <div class="tnWrap">${old ? '' : btn('buildSchedule', 'Rebuild')}${moved.length ? btn('unpinAll', 'Undo my moves', {}) : ''}${btn('clearSchedule', 'Clear schedule', { cls: 'danger' })}</div>
+        ${moved.length ? `<p class="tnDim">${count(moved.length, 'match', 'matches')} you moved will stay put when you rebuild.</p>` : ''}</div>
+      ${bad.length || missing.length ? `<div class="tnCard"><h2 style="margin-bottom:6px">${missing.length ? 'Not placed or needing a look' : 'Needing a look'}</h2><div class="tnList">${missing.concat(bad).slice(0, 10).map(m => `<div class="tnItem"><div><strong>${esc(v.name(m))}</strong><div class="tnDim">${s.items[m.id] ? esc(problems[m.id][0]) : 'No time yet.'}</div></div>${btn('moveMatch', s.items[m.id] ? 'Move' : 'Place', { v: m.id, cls: 'small', aria: 'Move ' + v.name(m) })}</div>`).join('')}</div>${missing.length + bad.length > 10 ? `<p class="tnDim">And ${missing.length + bad.length - 10} more.</p>` : ''}</div>` : ''}
+      ${overview(v, days, placed)}${dayView(v, days, placed, problems)}`;
+  }
+  // One bar per court and day, so gaps and late finishes stand out.
+  function overview(v, days, placed) {
+    const items = cur.schedule.items, courts = S.sortedCourts(cur.info).filter(c => cur.info.courts[c].padel || cur.info.courts[c].pickle);
+    const blocks = days.map(d => {
+      const on = placed.filter(m => items[m.id].d === d.date), end = Math.max(0, ...on.map(m => items[m.id].t + m.mins)), span = d.close - d.open;
+      const rows = courts.map(c => `<div class="tnBarRow"><span class="tnDim">${esc(cur.info.courts[c].name)}</span><div>${on.filter(m => items[m.id].c === c).map(m => `<i style="left:${(items[m.id].t - d.open) / span * 100}%;width:${m.mins / span * 100}%;background:${colourOf(m.comp)}"></i>`).join('')}</div></div>`).join('');
+      return `<div><strong>${esc(showDay(d.date))}: ${on.length ? count(on.length, 'match', 'matches') + ', ends ' + clock(end) : 'nothing on'}</strong><div aria-hidden="true">${rows}<div class="tnBarRow tnDim"><span></span><div class="tnBarTimes"><span>${clock(d.open)}</span><span>${clock(d.close)}</span></div></div></div></div>`;
+    }).join('');
+    return `<div class="tnCard tnStack"><div class="tnBar"><h2>At a glance</h2><div class="tnWrap">${comps().map(([id, c]) => `<span class="tnName">${swatch(id)}${esc(c.name)}</span>`).join('')}</div></div>${blocks}</div>`;
+  }
+  function dayView(v, days, placed, problems) {
+    const items = cur.schedule.items, courts = S.sortedCourts(cur.info).filter(c => cur.info.courts[c].padel || cur.info.courts[c].pickle);
+    const on = placed.filter(m => items[m.id].d === day && (!only || m.comp === only));
+    const times = [...new Set(on.map(m => items[m.id].t))].sort((a, b) => a - b);
+    const card = m => { const x = items[m.id], at = courts.indexOf(x.c), names = v.sides(m).map(n => (m.known ? n : n.replace(/-/g, '\u2011').replace(/ (?=\d+$)/, '\u00a0'))); return `<button type="button" class="tnSlot${problems[m.id] ? ' bad' : ''}" style="grid-column:${at + 2}" data-act="moveMatch" data-v="${esc(m.id)}" aria-label="${esc(v.name(m) + ', ' + clock(x.t) + ', ' + ((cur.info.courts[x.c] || {}).name || 'no court') + '. Move')}"><span class="tnSlotCourt">${esc((cur.info.courts[x.c] || {}).name || 'No court')}</span><span class="tnDim">${swatch(m.comp)} ${esc(comps().length > 1 ? cur.comps[m.comp].name.replace(/ doubles$/, '') + ', ' + m.title : m.title)}${x.p ? ' · moved' : ''}</span><strong>${esc(names[0])}</strong><strong>${esc(names[1])}</strong></button>`; };
+    return `<div class="tnCard tnStack"><div class="tnBar"><div class="tnWrap">${days.map(d => btn('day', esc(showDay(d.date)), { v: d.date, on: d.date === day })).join('')}</div><p class="tnDim">Choose a match to move it.</p></div>
+      ${comps().length > 1 ? `<div class="tnWrap">${btn('only', 'All', { v: '', on: !only, cls: 'small' })}${comps().map(([id, c]) => btn('only', `<span class="tnWrap">${swatch(id)}${esc(c.name)}</span>`, { v: id, on: only === id, cls: 'small' })).join('')}</div>` : ''}
+      ${times.length ? `<div class="tnGridScroll"><div class="tnGrid" style="--courts:${courts.length}"><div class="tnGridRow tnGridHead"><span></span>${courts.map(c => `<strong>${esc(cur.info.courts[c].name)}</strong>`).join('')}</div>${times.map(t => `<div class="tnGridRow"><strong class="tnTime">${clock(t)}</strong>${on.filter(m => items[m.id].t === t).sort((a, b) => courts.indexOf(items[a.id].c) - courts.indexOf(items[b.id].c)).map(card).join('')}</div>`).join('')}</div></div>` : '<p class="tnDim">No matches on this day.</p>'}</div>`;
+  }
+  function moveModal(id) {
+    const s = cur.schedule, v = scheduleView(), m = v.byId[id], was = s.items[id], days = S.openDays(cur.info);
+    if (!m || !days.length) return;
+    const courts = S.courtsFor(cur.comps[m.comp], cur.info), from = was || { d: day || days[0].date, t: days[0].open, c: courts[0] };
+    if (was && !courts.includes(was.c)) courts.unshift(was.c);
+    const choices = (list, now) => list.map(([value, text]) => `<option value="${esc(value)}"${value === now ? ' selected' : ''}>${esc(text)}</option>`).join('');
+    openModal(was ? 'Move match' : 'Place match', `<p><strong>${esc(v.sides(m).join(' v '))}</strong><br /><span class="tnDim">${esc(v.title(m))}, about ${m.mins} minutes</span></p>
+      <div><label for="tnMoveDay">Day</label><select id="tnMoveDay">${choices(days.map(d => [d.date, showDay(d.date)]), from.d)}</select></div>
+      <div><label for="tnMoveTime">Start</label><input id="tnMoveTime" type="time" step="300" value="${clock(from.t)}" /></div>
+      <div><label for="tnMoveCourt">Court</label><select id="tnMoveCourt">${choices(courts.map(c => [c, (cur.info.courts[c] || {}).name || 'Court']), from.c)}</select></div><div id="tnMoveNote" class="tnStack" aria-live="polite"></div>`, was ? 'Move' : 'Place', () => {
+      const p = plan();
+      if (!p) return modalError('Choose a start time.');
+      s.items = p.items; day = p.items[id].d;
+      closeModal(); save('schedule'); render();
+    }, was && was.p ? '<div class="panelBtns" style="margin-top:10px"><button type="button" class="ghostBtn" data-act="unpin" data-v="' + esc(id) + '">Let rebuilds move it again</button></div>' : '');
+    // The timetable as it would be. Landing on one other match swaps the two.
+    function plan() {
+      const t = L.timeMins(document.getElementById('tnMoveTime').value), to = { d: document.getElementById('tnMoveDay').value, t, c: document.getElementById('tnMoveCourt').value, p: true };
+      if (!(t >= 0)) return null;
+      const items = Object.assign({}, s.items), same = was && was.d === to.d && was.t === to.t && was.c === to.c;
+      const there = v.matches.filter(x => x.id !== id && items[x.id] && items[x.id].d === to.d && items[x.id].c === to.c && items[x.id].t < t + m.mins && items[x.id].t + x.mins > t);
+      const other = was && there.length === 1 && items[there[0].id].t === t ? there[0] : null;
+      items[id] = to;
+      if (other) items[other.id] = { d: was.d, t: was.t, c: was.c, p: true };
+      return { items, other, same };
+    }
+    const preview = () => {
+      const p = plan(), note = document.getElementById('tnMoveNote'), go = document.getElementById('tnModalSave');
+      modalError('');
+      if (!p || p.same) { note.innerHTML = ''; go.textContent = was ? 'Move' : 'Place'; go.disabled = !p || !!p.same; return; }
+      const wrong = problemsIn(v, p.items), list = [...new Set((wrong[id] || []).concat(p.other ? wrong[p.other.id] || [] : []))];
+      go.disabled = false;
+      go.textContent = (p.other ? 'Swap' : was ? 'Move' : 'Place') + (list.length ? ' anyway' : '');
+      note.innerHTML = (p.other ? `<p>${esc(v.name(p.other))} is there now. They’ll swap places.</p>` : '') + (list.length ? `<ul class="tnWarn" style="margin:0;padding-left:20px">${list.slice(0, 5).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="tnGood">That works. No clashes.</p>');
+    };
+    ['tnMoveDay', 'tnMoveTime', 'tnMoveCourt'].forEach(k => document.getElementById(k).addEventListener('input', preview));
+    preview();
+  }
+
   // ---- pop-up ----
   let modalSave = null;
   function openModal(title, html, saveLabel, onSave, extra) {
@@ -263,7 +368,7 @@ window.TournamentsPage = (function () {
       if (!name) return modalError('Give the tournament a name.');
       if (!date) return modalError('Choose the first day.');
       if (!(days >= 1 && days <= 14)) return modalError('Choose between 1 and 14 days.');
-      const t = { id: app.genId(), info: { name, days: Array.from({ length: days }, (_, i) => ({ date: addDays(date, i), start: '08:00', end: '21:00' })), courts: {}, rest: 30, dailyLimit: 4, createdAt: Date.now(), rev: 1, by: device }, comps: {} };
+      const t = { id: app.genId(), info: { name, days: Array.from({ length: days }, (_, i) => ({ date: addDays(date, i), start: '08:00', end: '21:00' })), courts: {}, rest: 30, dailyLimit: 4, createdAt: Date.now(), rev: 1, by: device }, comps: {}, schedule: { items: {}, rev: 0 } };
       Object.entries(clubCourts).forEach(([id, c]) => { t.info.courts[id] = { name: c.name || 'Court', createdAt: c.createdAt || 0, padel: sport === 'padel', pickle: sport === 'pickle' }; });
       chosen('comps').forEach((label, i) => { t.comps[app.genId()] = Object.assign(newComp(label, sport, 32, i), { rev: 1, by: device }); });
       document.getElementById('tnModalSave').disabled = true;
@@ -326,7 +431,7 @@ window.TournamentsPage = (function () {
 
   // ---- what each button does ----
   const setRule = (k, v) => { comp().rules = L.cleanRules(comp().sport, Object.assign({}, comp().rules, { [k]: v === 'true' ? true : v === 'false' ? false : v })); save(compId); render(); };
-  const setSport = (c, sport, rules) => { c.sport = sport; c.rules = L.cleanRules(sport, rules || L.presetRules(sport)); };
+  const setSport = (c, sport, rules) => { if (c.sport !== sport) delete c.courts; c.sport = sport; c.rules = L.cleanRules(sport, rules || L.presetRules(sport)); };
   const actions = {
     reload: () => { list = null; render(); load(); },
     newT: newTournament,
@@ -414,6 +519,25 @@ window.TournamentsPage = (function () {
     pick: v => {
       if (!swapFirst || swapFirst === v) { swapFirst = swapFirst ? null : v; render(); return; }
       comp().draw = L.swapInDraw(comp().draw, swapFirst, v); swapFirst = null; save(compId); render();
+    },
+    compCourt: v => { const c = comp(); if (v) c.courts = Object.assign({}, c.courts, { [v]: !(c.courts || {})[v] }); else delete c.courts; save(compId); render(); },
+    buildSchedule: () => {
+      const s = cur.schedule, r = S.build(cur.comps, cur.info, { keep: s.items, finalsLast: s.finalsLast });
+      Object.assign(s, { items: r.items, finalsMoved: r.finalsMoved, key: S.scheduleKey(cur.comps, cur.info), builtAt: Date.now() });
+      save('schedule'); render();
+    },
+    finalsLast: v => { const s = cur.schedule; s.finalsLast = !!v; if (s.key) actions.buildSchedule(); else { save('schedule'); render(); } },
+    day: v => { day = v; render(); },
+    only: v => { only = v || null; render(); },
+    moveMatch: v => moveModal(v),
+    unpin: v => { delete cur.schedule.items[v].p; closeModal(); save('schedule'); render(); },
+    unpinAll: async () => {
+      if (!(await app.ask({ title: 'Undo your moves?', text: 'The schedule will be rebuilt and every match can move.', ok: 'Undo moves' }))) return;
+      cur.schedule.items = {}; actions.buildSchedule();
+    },
+    clearSchedule: async () => {
+      if (!(await app.ask({ title: 'Clear the schedule?', text: 'The teams and draws stay.', ok: 'Clear schedule', danger: true }))) return;
+      const s = cur.schedule; s.items = {}; delete s.key; delete s.finalsMoved; save('schedule'); render();
     },
     closeModal,
     toggle: (v, k, el) => {
