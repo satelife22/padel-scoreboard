@@ -8,7 +8,7 @@
 <title>Padel Score</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
-<link href="tournaments.css?v=2" rel="stylesheet">
+<link href="tournaments.css?v=3" rel="stylesheet">
 <style>
   :root{
     --bg:#0A1612;
@@ -1512,8 +1512,10 @@
 <script src="qrcode.js"></script>
 <script src="match-formats.js?v=1"></script>
 <script src="tournament-logic.js?v=2"></script>
-<script src="tournament-schedule.js?v=1"></script>
-<script src="tournaments.js?v=3"></script>
+<script src="tournament-schedule.js?v=2"></script>
+<script src="tournament-results.js?v=1"></script>
+<script src="tournament-live.js?v=1"></script>
+<script src="tournaments.js?v=4"></script>
 <script>
   // ---- Club login (Firebase Auth) ----
   // One shared login for the club/reception device. Umpire and spectator links
@@ -1582,7 +1584,7 @@
   async function withAuth(url){
     const user = currentDbUser();
     if (!user) return url;
-    try { return url + '?auth=' + encodeURIComponent(await user.getIdToken()); } catch(err){ return url; }
+    try { return url + (url.includes('?') ? '&' : '?') + 'auth=' + encodeURIComponent(await user.getIdToken()); } catch(err){ return url; }
   }
   // Same as fetch(), signed in. A refused READ throws, so callers take their normal
   // "couldn't load" path instead of treating the error message as data.
@@ -2879,6 +2881,33 @@
       return null;
     }
   }
+  // Put a tournament match on its court. The umpire picks the server and sides there.
+  // `tour` ({t, m}) says which tournament match it is, and stays with it on a restart.
+  async function startTournamentMatch(o){
+    const s = freshState();
+    s.names = o.names;
+    s.players = o.players;
+    s.matchStarted = true;
+    s.courtSideUndecided = true;
+    s.startTime = s.setStartTime = Date.now();
+    s.courtId = o.courtId;
+    s.courtName = o.courtName;
+    s.tour = o.tour;
+    beginFormat(o.format, 'a', s);
+    s.rev = Date.now();
+    for (const [path, body] of [['/matches/' + o.id + '/umpireToken', genId()], ['/matches/' + o.id + '/state', s], ['/courts/' + o.courtId + '/activeMatchId', o.id]]){
+      const r = await dbFetch(DB_URL + path + '.json', {method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body)});
+      if (!r.ok) throw new Error('refused ' + r.status);
+    }
+  }
+  // Reception gave the result itself, so finish the match on the court's screen too.
+  async function closeTournamentMatch(id, winner){
+    const url = DB_URL + '/matches/' + id + '/state.json';
+    const s = await dbFetch(url).then(r => r.json());
+    if (!s || s.matchOver) return;
+    s.matchOver = true; s.winner = winner; s.rev = Math.max(Date.now(), (s.rev || 0) + 1);
+    await dbFetch(url, {method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(s)});
+  }
   async function promoteScheduledMatch(schedId, sched){
     const newId = genId();
     const fresh = PadelEngine.createInitialState();
@@ -3051,7 +3080,9 @@
   });
 
   TournamentsPage.init({
-    DB_URL, dbFetch, ask, genId, esc,
+    DB_URL, dbFetch, ask, genId, esc, buildScoreTable, matchLengthLine, courtBusyMatchId, startTournamentMatch, closeTournamentMatch, copyToClipboard,
+    isAdmin: () => canAdmin() && !isLinkVisit,
+    pageShowing: () => document.getElementById('pageTournaments').classList.contains('active') && !document.body.classList.contains('show-scoreboard'),
     scrollTop: () => document.querySelector('.receptionContent').scrollTo(0, 0)
   });
   function switchReceptionPage(pageId){
@@ -3889,7 +3920,7 @@
           voiceOn = state.voiceOn, serveOrder = state.serveOrder,
           initialTeamAOnLeft = state.initialTeamAOnLeft !== false,
           courtId = state.courtId, courtName = state.courtName,
-          format = MatchFormats.formatOf(state), startTeam = state.firstTeam || 'a';
+          format = MatchFormats.formatOf(state), startTeam = state.firstTeam || 'a', tour = state.tour;
     state = freshState();
     state.names = names; state.setsToWin = bestOf;
     state.players = players; state.servingActive = servingActive;
@@ -3899,10 +3930,12 @@
     state.initialTeamAOnLeft = initialTeamAOnLeft;
     state.courtId = courtId; state.courtName = courtName;
     state.matchStarted = true;
+    if (tour) state.tour = tour;
     beginFormat(format, startTeam);
     history = [];
     overlayDismissed = false;
     rotateMatchId(true); // same contest starting over — the umpire's link keeps working
+    if (tour) TournamentLive.restarted(tour, matchId);
     markDirty();
     render(null);
     updateTimer();
@@ -4436,12 +4469,13 @@
     if (e.target.dataset.v){ setupFirstTeam = e.target.dataset.v; renderSetupFirstTeam(); }
   });
   // Applies a format to a match that's about to start (or start again).
-  function beginFormat(format, firstTeam){
-    MatchFormats.begin(state, format, firstTeam);
-    if (MatchFormats.isPickle(state)) state.firstTeam = state.serveTeam;
-    if (MatchFormats.clockMins(state)){ // wait for the umpire to start the clock
-      state.paused = true;
-      state.pausedAt = state.setPausedAt = Date.now();
+  function beginFormat(format, firstTeam, s){
+    s = s || state;
+    MatchFormats.begin(s, format, firstTeam);
+    if (MatchFormats.isPickle(s)) s.firstTeam = s.serveTeam;
+    if (MatchFormats.clockMins(s)){ // wait for the umpire to start the clock
+      s.paused = true;
+      s.pausedAt = s.setPausedAt = Date.now();
     }
   }
 
@@ -4622,6 +4656,10 @@
     state.teamAOnLeft = onCourtChosenSide;
     state.initialTeamAOnLeft = onCourtChosenSide;
     state.courtSideUndecided = false;
+    if (state.tour && isFreshMatch()){ // it was put on court early: play starts now
+      state.startTime = state.setStartTime = Date.now();
+      if (state.paused) state.pausedAt = state.setPausedAt = Date.now();
+    }
     markDirty();
     document.getElementById('onCourtModal').classList.remove('show');
     render(null);

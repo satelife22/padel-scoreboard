@@ -91,7 +91,7 @@ button.tnTeam.on .tnDim{ color:inherit; }
 }
 @media (max-width:600px){
   .tnTabs{ width:100%; box-sizing:border-box; gap:2px; }
-  .tnTabs .tnBtn{ flex:1 1 auto; padding-left:4px; padding-right:4px; }
+  .tnTabs .tnBtn{ flex:1 1 22%; padding-left:4px; padding-right:4px; }
   .tnCard{ padding:14px; }
   .tnOpt{ grid-template-columns:minmax(0, 1fr); gap:6px; }
   .tnTeams thead{ display:none; }
@@ -105,3 +105,40 @@ button.tnTeam.on .tnDim{ color:inherit; }
 
 #tnModal .tnWarn, #tnModal .tnWarn li{ color:#FFD166; }
 #tnModal .tnGood{ color:#8FE3A0; }
+
+/* Results and match day */
+.tnWide{ grid-template-columns:repeat(auto-fill, minmax(min(100%, 330px), 1fr)); }
+.tnTable{ width:100%; border-collapse:collapse; margin-top:8px; }
+.tnTable th, .tnTable td{ padding:7px 4px; border-top:1px solid rgba(242,239,230,0.1); text-align:right; font-weight:600; font-variant-numeric:tabular-nums; }
+.tnTable th:first-child{ text-align:left; overflow-wrap:anywhere; }
+.tnTable thead th{ border:0; color:var(--tn-dim); font-size:15px; }
+.tnTable .through th{ box-shadow:inset 3px 0 0 var(--tn-good); padding-left:10px; }
+.tnBracketScroll{ overflow-x:auto; }
+.tnBracket{ display:flex; gap:28px; min-width:min-content; }
+.tnBracket section{ flex:1 0 210px; display:flex; flex-direction:column; }
+.tnBracket h3{ margin:0 0 8px; font-size:17px; }
+.tnRound{ display:grid; flex:1; align-content:start; gap:0; }
+.tnCell{ position:relative; display:flex; align-items:center; padding:5px 0; }
+.tnCell.down::after, .tnCell.up::after{ content:''; position:absolute; right:-14px; width:14px; box-sizing:border-box; border-right:2px solid rgba(242,239,230,0.28); }
+.tnCell.down::after{ top:50%; bottom:0; border-top:2px solid rgba(242,239,230,0.28); }
+.tnCell.up::after{ top:0; bottom:50%; border-bottom:2px solid rgba(242,239,230,0.28); }
+.tnCell.in::before{ content:''; position:absolute; left:-14px; width:14px; top:50%; border-top:2px solid rgba(242,239,230,0.28); }
+.tnKo{ width:100%; }
+.tnKo:disabled{ cursor:default; }
+.tnKoRow{ display:flex; justify-content:space-between; gap:10px; }
+.tnKoRow b{ white-space:nowrap; }
+.tnKoRow.won{ font-weight:800; }
+.tnCourts{ display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap:14px; }
+.tnCourts .tnCard{ padding:14px; gap:8px; }
+.tnCourts .tnCard > div:last-child{ margin-top:auto; }
+.tnLate{ background:#3A1F14; border-color:#8B3916; }
+.tnNext td{ vertical-align:middle; }
+.tnQr{ width:200px; max-width:100%; border-radius:10px; align-self:flex-start; }
+.tnLinkBtn{ display:inline-flex; align-items:center; text-decoration:none; }
+.tnWrap[hidden]{ display:none; }
+@media (max-width:700px){
+  .tnNext tr{ display:grid; grid-template-columns:auto 1fr; gap:2px 12px; padding:10px 0; border-bottom:1px solid rgba(242,239,230,0.1); }
+  .tnNext td{ border:0; padding:0; text-align:left !important; }
+  .tnNext .tnWhat, .tnNext td:last-child{ grid-column:1 / -1; }
+  .tnNext td:last-child{ margin-top:6px; }
+}

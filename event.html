@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex" />
+<meta name="referrer" content="no-referrer" />
+<meta name="theme-color" content="#0A1612" />
+<title>Tournament</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Barlow+Condensed:wght@500;600;700;800&display=swap" />
+<style>
+  :root{ --ink:#F2EFE6; --bg:#0A1612; --card:#101E19; --line:rgba(242,239,230,0.15); --dim:rgba(242,239,230,0.68); --lime:#D7E85B; --live:#8FE3A0; }
+  *{ box-sizing:border-box; }
+  body{ margin:0; background:var(--bg); color:var(--ink); font:500 18px/1.35 'Barlow Condensed', 'Arial Narrow', sans-serif; }
+  main{ max-width:720px; margin:0 auto; padding:22px 16px 60px; display:flex; flex-direction:column; gap:14px; }
+  h1, h2, h3, p{ margin:0; }
+  h1{ font:400 27px/1.1 'Archivo Black', sans-serif; overflow-wrap:anywhere; }
+  h2{ font-size:21px; line-height:1.2; }
+  h3{ font-size:18px; }
+  .dim{ color:var(--dim); } .live{ color:var(--live); font-weight:700; }
+  .card{ background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; display:flex; flex-direction:column; gap:8px; min-width:0; }
+  .card.next{ border-color:#62BDB4; }
+  .when{ font:400 27px/1.15 'Archivo Black', sans-serif; }
+  .bar{ display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; }
+  nav, .pick{ display:flex; gap:6px; flex-wrap:wrap; }
+  nav{ position:sticky; top:0; z-index:2; background:var(--bg); padding:8px 0; }
+  button{ min-height:44px; padding:8px 12px; border-radius:11px; border:1px solid rgba(242,239,230,0.28); background:transparent; color:var(--ink); font:700 17px 'Barlow Condensed', sans-serif; cursor:pointer; }
+  nav{ flex-wrap:nowrap; }
+  nav button{ flex:1 1 auto; padding:8px 4px; }
+  button.on{ background:var(--lime); border-color:var(--lime); color:#10170A; }
+  button.name{ width:100%; text-align:left; border-width:1px 0 0; border-radius:0; border-color:rgba(242,239,230,0.1); font-weight:600; }
+  input{ width:100%; min-height:48px; padding:8px 14px; border-radius:11px; border:1px solid rgba(242,239,230,0.28); background:var(--bg); color:var(--ink); font:600 18px 'Barlow Condensed', sans-serif; }
+  :focus-visible{ outline:3px solid #C4703D; outline-offset:2px; }
+  .sw{ display:inline-block; width:11px; height:11px; border-radius:3px; margin-right:6px; }
+  .row{ display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:10px; align-items:baseline; overflow-wrap:anywhere; }
+  .row b{ white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .row.lost{ color:var(--dim); } .row.won{ font-weight:800; }
+  .item{ border-top:1px solid rgba(242,239,230,0.1); padding-top:8px; }
+  table{ width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  th, td{ padding:7px 4px; text-align:right; border-top:1px solid rgba(242,239,230,0.1); font-weight:600; }
+  th:first-child{ text-align:left; overflow-wrap:anywhere; }
+  thead th{ border:0; color:var(--dim); font-size:15px; }
+  tr.me th{ color:var(--lime); }
+  tr.cut > *{ border-bottom:2px solid var(--live); }
+  .live td{ color:var(--ink); } .score td{ font:400 21px 'Archivo Black', sans-serif; } .score td.pts{ color:var(--lime); border-left:1px solid rgba(242,239,230,0.35); width:64px; } .score td.set{ width:36px; }
+</style>
+</head>
+<body>
+<main id="page"><p class="dim">Loading…</p></main>
+<script>
+  const DB_URL = 'https://padel-scoreboard-8f11c-default-rtdb.asia-southeast1.firebasedatabase.app';
+</script>
+<script src="event.js?v=1"></script>
+</body>
+</html>

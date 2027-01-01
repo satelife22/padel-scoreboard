@@ -357,5 +357,5 @@
     return (side.win ? 'Winner of ' : 'Loser of ') + (from ? lower(from.title) : 'an earlier match');
   }
 
-  return { buildMatches, allMatches, build, check, courtsFor, sortedCourts, openDays, scheduleKey, sideName, qualifierSlots, letter };
+  return { addPlayers, canClash, buildMatches, allMatches, build, check, courtsFor, sortedCourts, openDays, scheduleKey, sideName, qualifierSlots, letter };
 });
