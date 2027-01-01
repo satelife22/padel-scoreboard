@@ -1,0 +1,80 @@
+/* Reception's Tournaments page. Colours come from the theme variables in index.html. */
+#pageTournaments{ max-width:1240px; font-size:17px; line-height:1.35;
+  --tn-card:#101E19; --tn-line:rgba(242,239,230,0.15); --tn-dim:rgba(242,239,230,0.66); --tn-good:#8FE3A0; --tn-warn:#FFD166; --tn-bad:#FF8A6B; }
+#pageTournaments h1{ font-size:30px; line-height:1.1; margin:0; overflow-wrap:anywhere; }
+#pageTournaments h2{ font-size:21px; line-height:1.15; margin:0; text-transform:none; letter-spacing:0; opacity:1; }
+#pageTournaments p{ margin:0; }
+#tnBody, .tnStack{ display:flex; flex-direction:column; gap:18px; }
+.tnStack{ gap:12px; }
+.tnBar{ display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px 16px; }
+.tnWrap{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.tnTwo{ display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap:18px; align-items:start; }
+.tnCard{ background:var(--tn-card); border:1px solid var(--tn-line); border-radius:14px; padding:18px; min-width:0; }
+.tnDim{ color:var(--tn-dim); }
+.tnGood{ color:var(--tn-good); } .tnWarn{ color:var(--tn-warn); } .tnBad{ color:var(--tn-bad); }
+.tnBtn{ min-height:44px; box-sizing:border-box; padding:8px 16px; border-radius:11px; cursor:pointer; border:1px solid rgba(242,239,230,0.28);
+  background:transparent; color:var(--net); font:700 17px 'Barlow Condensed', sans-serif; text-align:center; }
+.tnBtn:hover{ background:rgba(242,239,230,0.07); }
+.tnBtn.on, .tnBtn.main{ background:var(--teamA); border-color:var(--teamA); color:var(--teamA-ink); }
+.tnBtn.danger{ color:var(--tn-bad); border-color:rgba(255,138,107,0.45); }
+.tnBtn.small{ padding:6px 12px; font-size:16px; }
+.tnBtn.link{ border-color:transparent; padding-left:0; color:var(--tn-dim); }
+.tnBtn:disabled{ opacity:.4; cursor:default; }
+.tnTabs{ display:flex; flex-wrap:wrap; gap:4px; background:var(--tn-card); border:1px solid var(--tn-line); border-radius:14px; padding:4px; }
+.tnTabs .tnBtn{ border-color:transparent; }
+.tnTabs .tnBtn.on{ background:var(--net); color:#0A1612; }
+.tnSwatch{ display:inline-block; flex:none; width:12px; height:12px; border-radius:3px; }
+.tnOpt{ display:grid; grid-template-columns:minmax(110px, 3fr) 8fr; gap:8px 14px; align-items:center; }
+.tnOpt + .tnOpt{ margin-top:14px; }
+.tnOpt > strong{ font-size:17px; }
+#pageTournaments input, #pageTournaments select, #tnModal input, #tnModal select, #tnModal textarea{
+  min-height:44px; box-sizing:border-box; width:100%; max-width:100%; padding:8px 12px; border-radius:11px; border:1px solid rgba(242,239,230,0.28);
+  background:#0A1612; color:var(--net); font:600 17px 'Barlow Condensed', sans-serif; }
+#pageTournaments input.tnShort{ width:86px; }
+#pageTournaments select option, #tnModal select option{ background:#101E19; color:var(--net); }
+#tnModal label{ display:block; font-weight:600; margin:0 0 5px; }
+.tnDay{ display:grid; grid-template-columns:minmax(0, 5fr) minmax(0, 4fr) minmax(0, 4fr) 44px; gap:8px; align-items:center; }
+.tnDay .tnBtn{ padding:0; }
+.tnList{ display:flex; flex-direction:column; }
+.tnItem{ display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 14px; padding:10px 0; border-top:1px solid rgba(242,239,230,0.1); }
+.tnItem:first-child{ border-top:0; }
+.tnItem > :first-child{ flex:1 1 180px; min-width:0; overflow-wrap:anywhere; }
+.tnName{ display:flex; align-items:center; gap:9px; font-weight:700; }
+.tnFigures{ display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:16px 26px; }
+.tnFigures b{ display:block; font:400 25px/1.15 'Archivo Black', sans-serif; }
+.tnMeter{ height:16px; border-radius:5px; background:#22332C; overflow:hidden; }
+.tnMeter div{ height:100%; background:var(--teamA); }
+.tnStage{ display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:8px 16px; align-items:center; padding:12px 0; border-top:1px solid rgba(242,239,230,0.1); }
+.tnStage.off{ opacity:.55; }
+.tnTeams{ width:100%; border-collapse:collapse; }
+.tnTeams th, .tnTeams td{ padding:6px 8px; text-align:left; border-bottom:1px solid rgba(242,239,230,0.1); font-weight:500; overflow-wrap:anywhere; }
+.tnTeams tr:last-child > *{ border-bottom:0; }
+.tnTeams thead th{ color:var(--tn-dim); font-size:15px; }
+.tnTeams tbody th{ font-weight:700; }
+.tnTeams td:last-child{ text-align:right; white-space:nowrap; }
+.tnAlso{ display:inline-block; padding:0 6px; border-radius:5px; background:rgba(242,239,230,0.12); color:rgba(242,239,230,0.85); font-size:14px; font-weight:600; white-space:nowrap; }
+.tnGroups{ display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap:14px; }
+.tnGroups .tnCard{ padding:14px; }
+.tnTeam{ display:block; width:100%; box-sizing:border-box; min-height:40px; padding:8px 2px; text-align:left; background:transparent; color:var(--net); border:0; border-top:1px solid rgba(242,239,230,0.1);
+  font:600 17px/1.25 'Barlow Condensed', sans-serif; overflow-wrap:anywhere; }
+button.tnTeam{ cursor:pointer; padding-left:10px; border:1px solid rgba(242,239,230,0.3); border-radius:9px; margin-top:6px; min-height:44px; }
+button.tnTeam.on{ background:var(--teamA); border-color:var(--teamA); color:var(--teamA-ink); }
+button.tnTeam.on .tnDim{ color:inherit; }
+#tnModal{ position:fixed; inset:0; z-index:210; background:rgba(6,12,10,0.94); overflow-y:auto; display:none; justify-content:center; padding:20px 16px; }
+#tnModal.show{ display:flex; }
+#tnModal .panel{ margin:auto 0; }
+#tnModal .tnStack{ gap:16px; }
+#tnModal textarea{ min-height:170px; resize:vertical; line-height:1.35; }
+#tnModal .tnPreview{ max-height:190px; overflow-y:auto; }
+#tnModalError{ color:#FF8A6B; min-height:0; font-size:16px; }
+@media (max-width:600px){
+  .tnCard{ padding:14px; }
+  .tnOpt{ grid-template-columns:minmax(0, 1fr); gap:6px; }
+  .tnTeams thead{ display:none; }
+  .tnTeams tr{ display:grid; grid-template-columns:minmax(0, 1fr) auto; padding:8px 0; border-bottom:1px solid rgba(242,239,230,0.1); }
+  .tnTeams th, .tnTeams td{ border:0; padding:2px 0; }
+  .tnTeams .tnSeedCell{ grid-row:1; grid-column:2; }
+  .tnTeams .tnSeedCell:empty{ display:none; }
+  .tnTeams tbody th{ grid-row:1; grid-column:1; }
+  .tnTeams .tnPlayersCell{ grid-column:1; }
+}

@@ -8,6 +8,7 @@
 <title>Padel Score</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<link href="tournaments.css?v=1" rel="stylesheet">
 <style>
   :root{
     --bg:#0A1612;
@@ -933,6 +934,7 @@
     <nav id="receptionNav">
       <button class="receptionNavBtn active" data-page="pageDashboard">Dashboard</button>
       <button class="receptionNavBtn" data-page="pageMatches">Matches</button>
+      <button class="receptionNavBtn" data-page="pageTournaments">Tournaments</button>
       <button class="receptionNavBtn" data-page="pageSettings">Settings</button>
     </nav>
     <button id="dashboardLogoutBtn">Log Out</button>
@@ -1012,6 +1014,8 @@
         <div id="matchesHistoryWrap" class="receptionCardGrid">Loading…</div>
       </div>
     </div>
+
+    <div class="receptionPage" id="pageTournaments"><div id="tnBody"></div></div>
 
     <div class="receptionPage" id="pageSettings">
       <h1>Settings</h1>
@@ -1244,6 +1248,8 @@
   </div>
 </div>
 
+<div id="tnModal"></div>
+
 <div id="askModal">
   <div class="panel">
     <h2 id="askTitle"></h2>
@@ -1470,6 +1476,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
 <script src="padel-engine.js"></script>
 <script src="qrcode.js"></script>
+<script src="tournament-logic.js?v=1"></script>
+<script src="tournaments.js?v=1"></script>
 <script>
   // ---- Club login (Firebase Auth) ----
   // One shared login for the club/reception device. Umpire and spectator links
@@ -3005,6 +3013,10 @@
     }, 300);
   });
 
+  TournamentsPage.init({
+    DB_URL, dbFetch, ask, genId, esc,
+    scrollTop: () => document.querySelector('.receptionContent').scrollTo(0, 0)
+  });
   function switchReceptionPage(pageId){
     document.body.classList.remove('show-scoreboard');
     document.querySelectorAll('.receptionPage').forEach(p => p.classList.toggle('active', p.id === pageId));
@@ -3022,6 +3034,7 @@
       renderCalendar();
       refreshMatchesHistoryList();
     }
+    if (pageId === 'pageTournaments') TournamentsPage.open();
     if (pageId === 'pageSettings'){ loadCourtsList(); loadBrandingIntoForm(); updateDefaultFormatUI(); }
   }
   document.getElementById('viewAllScheduledBtn').addEventListener('click', () => {
