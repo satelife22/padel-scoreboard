@@ -130,5 +130,35 @@ t('labels', [M.label(mk('padel', 'pro9', 'golden')), M.label(mk('pickle', 'g11',
 t('unknown format falls back', M.clean({ sport: 'padel', scoring: 'g11', point: 'x' }), { sport: 'padel', scoring: 'set1', point: 'adv' });
 t('going back to standard clears the extras', (x => [x.format, x.serveTeam, x.rightSide])(M.begin(mk('pickle', 'g11', 'side'), { sport: 'padel', scoring: 'bo3', point: 'adv' })), [undefined, undefined, undefined]);
 
+// Corrections: taking a point or game back returns to the score before it was added.
+const core = s => JSON.stringify([s.pts, s.games, s.tiebreak, s.serverIndex, s.gamesInSet]);
+{
+  const wrong = [];
+  for (const f of [['padel', 'set1', 'adv'], ['padel', 'set1', 'golden'], ['padel', 'short2', 'star'], ['padel', 'bo3tb', 'adv']]) {
+    for (let n = 0; n < 400; n++) {
+      let s = mk(f[0], f[1], f[2]); s.servingActive = true;
+      for (let i = 0; i < n % 90; i++) { const x = M.applyPointWithInfo(s, Math.random() < 0.5 ? 'a' : 'b').state; if (x.matchOver) break; s = x; }
+      for (const team of ['a', 'b']) {
+        const r = M.applyPointWithInfo(s, team), up = r.state, deuceAgain = s.pts[team] === 40 && up.pts[team] === 40;
+        if (r.info.gameWon || r.info.setWon || deuceAgain) continue;
+        const back = M.takeBack(up, team, 'points');
+        if (!back || core(back.state) !== core(s) || back.changeEnds !== r.info.changeEnds) wrong.push([f.join(), core(s), core(up), back && core(back.state)]);
+      }
+      const clean = Object.assign(JSON.parse(JSON.stringify(s)), { pts: { a: 0, b: 0 } });
+      if (!s.tiebreak && !s.matchOver) {
+        let g = clean, info; do { const r = M.applyPointWithInfo(g, 'a'); g = r.state; info = r.info; } while (!info.gameWon && !info.setWon);
+        if (info.setWon) continue;
+        const back = M.takeBack(g, 'a', 'games');
+        if (!back || core(back.state) !== core(clean) || back.changeEnds !== info.changeEnds) wrong.push(['game', f.join(), core(clean), back && core(back.state)]);
+      }
+    }
+  }
+  t('taking a point or game back undoes it exactly', wrong.slice(0, 2), []);
+}
+t('no advantage is left without deuce', (x => x.state.pts)(M.takeBack(Object.assign(mk('padel', 'set1', 'adv'), { pts: { a: 40, b: 'AD' } }), 'a', 'points')), { a: 30, b: 40 });
+t('nothing to take at love', [M.takeBack(mk('padel', 'set1', 'adv'), 'a', 'points'), M.takeBack(mk('padel', 'set1', 'adv'), 'a', 'games')], [null, null]);
+t('pickleball gives the point and the sides back', (s => { const b = M.takeBack(M.applyPointWithInfo(s, 'a').state, 'a', 'points').state; return [b.pts, b.rightSide, b.serverIndex]; })(play(mk('pickle', 'g11', 'side'), 'aa')), (s => [s.pts, s.rightSide, s.serverIndex])(play(mk('pickle', 'g11', 'side'), 'aa')));
+t('pickleball has no games box to take from', M.takeBack(play(mk('pickle', 'b11', 'side'), 'a'), 'a', 'games'), null);
+
 console.log(`formats: ${ok} passed, ${bad} failed`);
 process.exit(bad ? 1 : 0);

@@ -574,15 +574,26 @@
   .richCardFullscreenLink{ text-align:center; text-decoration:none; margin-top:8px; }
   #pageMatches .shareRow{ display:flex; align-items:center; gap:6px; margin-top:4px; }
   #pageMatches .shareRow button{ display:inline-block; width:auto; margin-top:0; }
-  .quickPointRow{ display:flex; gap:6px; margin-bottom:8px; }
-  #pageMatches .quickPointRow button{ display:block; width:auto; flex:1; margin-top:0; padding:9px 4px; font-size:12px; }
-  .manualPointRow{ display:flex; gap:6px; align-items:center; margin-bottom:8px; }
-  .manualPointInput{
-    width:46px; flex-shrink:0; box-sizing:border-box; background:rgba(242,239,230,0.08);
-    border:1px solid rgba(242,239,230,0.2); border-radius:8px; color:var(--net);
-    padding:7px 4px; font-family:inherit; font-size:13px; text-align:center;
+  .scoreSteppers{ margin-bottom:8px; }
+  .scoreTeams{ display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .stepBoxes{ display:grid; gap:8px; margin-top:8px; }
+  .stepBoxes > div{ display:grid; grid-template-columns:44px minmax(0, 1fr); align-items:center; }
+  .stepBoxes > div[hidden]{ display:none; }
+  #pageMatches .scoreSteppers button{
+    display:block; width:100%; min-width:0; min-height:46px; margin:0; padding:6px 8px; border-radius:11px; cursor:pointer;
+    font-family:'Barlow Condensed', sans-serif; font-weight:700; font-size:17px; letter-spacing:0; text-transform:none;
+    background:transparent; color:var(--net); border:1px solid rgba(242,239,230,0.28);
   }
-  #pageMatches .manualPointRow button{ display:block; width:auto; flex:1; margin-top:0; padding:7px 4px; font-size:11px; }
+  #pageMatches .scoreSteppers .scoreTeam{ line-height:1.15; overflow-wrap:anywhere; }
+  #pageMatches .scoreSteppers .scoreTeam.active{ background:#D7E85B; border-color:#D7E85B; color:#10170A; }
+  #pageMatches .scoreSteppers .scoreTeam[data-team=b].active{ background:#1C6FEB; border-color:#1C6FEB; color:#fff; }
+  #pageMatches .scoreSteppers button:disabled{ opacity:.35; cursor:default; }
+  .stepBoxLabel{ font-size:15px; font-weight:600; opacity:.7; }
+  .stepBox{ display:grid; grid-template-columns:38px minmax(0, 1fr) 38px; align-items:center; border:1px solid rgba(242,239,230,0.2); border-radius:12px; background:rgba(242,239,230,0.05); }
+  #pageMatches .scoreSteppers .stepBox button{ border:0; font-size:26px; line-height:1; padding:0; }
+  .stepValue{ text-align:center; font-family:'Archivo Black', sans-serif; font-size:19px; font-variant-numeric:tabular-nums; }
+  .stepNote{ font-size:15px; opacity:.7; margin-top:6px; }
+  .stepNote:empty{ display:none; }
 
   /* Court Status */
   .courtStatusCard{ max-width:520px; gap:0; padding:6px 18px; }
@@ -849,7 +860,6 @@
   .shareToggleBtn, .shareCopyBtn, .shareBlock .ghostBtn{ border-radius:10px; }
   .segBtns button{ min-height:40px; padding:6px 14px; }
   .courtRowBtn, .shareToggleBtn, .shareCopyBtn{ min-height:38px; font-family:'Barlow Condensed', sans-serif; font-weight:700; }
-  #pageMatches .manualPointRow button, .manualPointInput{ min-height:38px; }
   #pageMatches .calNavBtn{ width:40px; height:40px; margin:0; padding:0; font-size:20px; }
   #brandingLogoFile::file-selector-button{
     background:rgba(242,239,230,0.1); color:var(--net); border:none; border-radius:8px;
@@ -1510,7 +1520,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
 <script src="padel-engine.js"></script>
 <script src="qrcode.js"></script>
-<script src="match-formats.js?v=1"></script>
+<script src="match-formats.js?v=2"></script>
 <script src="tournament-logic.js?v=2"></script>
 <script src="tournament-schedule.js?v=2"></script>
 <script src="tournament-results.js?v=1"></script>
@@ -1756,16 +1766,16 @@
   }
   // The same set table the scoreboard shows, plus a column for the game being played.
   // `mins` (one per set) adds a row of set times, for the scoreboard's pop-up.
+  function scoreLabel(s, team){
+    const p = (s.players && s.players[team]) || [];
+    if (s.servingActive && (p[0] || p[1])) return (p[0] || 'P1') + '/' + (p[1] || 'P2');
+    return (s.names && s.names[team]) || ('Team ' + team.toUpperCase());
+  }
   function buildScoreTable(s, mins){
     const sets = Object.values(s.setHistory || {}).filter(Boolean);
     const cols = sets.concat([MatchFormats.liveSet(s)]);
     const oneScore = MatchFormats.pointsAreTheSet(s); // no games inside it, so no Game column
-    const label = (team) => {
-      const p = (s.players && s.players[team]) || [];
-      if (s.servingActive && (p[0] || p[1])) return (p[0] || 'P1') + '/' + (p[1] || 'P2');
-      return (s.names && s.names[team]) || ('Team ' + team.toUpperCase());
-    };
-    const teamRow = team => '<tr class="team-' + team + '"><th scope="row">' + esc(label(team)) + '</th>'
+    const teamRow = team => '<tr class="team-' + team + '"><th scope="row">' + esc(scoreLabel(s, team)) + '</th>'
       + cols.map((c, i) => '<td' + (i === cols.length - 1 ? ' class="current"' : '') + '>' + esc(c[team]) + '</td>').join('')
       + (oneScore ? '' : '<td class="gameScore' + (s.tiebreak ? ' tiebreak' : '') + '">' + esc(s.pts ? s.pts[team] : 0) + '</td>') + '</tr>';
     const table = document.createElement('table');
@@ -1848,18 +1858,34 @@
   // context first, then calls the exact same control functions used
   // elsewhere (undoRemote/togglePause/resetMatch/endGameNow) — nothing here
   // is a separate reimplementation.
-  async function actOnMatch(targetMatchId, actionFn){
-    await loadMatchIntoContext(targetMatchId);
-    actionFn();
+  // One at a time: each action loads its match first, so quick taps must wait for the one
+  // before to be saved or they'd start from an old score.
+  let matchActions = Promise.resolve();
+  function actOnMatch(targetMatchId, actionFn){
+    const run = matchActions.then(() => runOnMatch(targetMatchId, actionFn));
+    matchActions = run.catch(() => { /* the next tap still works */ });
+    return run;
+  }
+  async function runOnMatch(targetMatchId, actionFn){
+    if (!(await loadMatchIntoContext(targetMatchId))){
+      // Never act on whatever match was loaded before.
+      await ask({title: 'Couldn’t reach the match', text: 'Nothing was changed. Check the connection and try again.', cancel: false});
+      return;
+    }
+    if (state.matchOver){ removeLiveTile(targetMatchId); return; } // finished on court a moment ago
+    await actionFn();
     if (state.matchOver){
       // That point won the match: say so and drop the tile straight away. The result
       // itself is already queued to save (and retried if the connection drops).
       showMatchResult();
       removeLiveTile(targetMatchId);
+      await waitForStateSaved(targetMatchId);
       return;
     }
+    const card = document.querySelector('#matchCentreLiveWrap [data-match-id="' + targetMatchId + '"]');
+    if (card) paintLiveTile(card, state); // straight away; the save follows
     await waitForStateSaved(targetMatchId);
-    refreshOneLiveTile(targetMatchId);
+    if (!card || card.dataset.setup !== tileSetupKey(state)) refreshOneLiveTile(targetMatchId);
   }
   // Reception's version of the scoreboard's "TEAM A WINS" overlay, for a match that
   // finishes from a tile. Reads the shared `state`, so call it right after the action.
@@ -2043,6 +2069,47 @@
     wrap.appendChild(row);
     return wrap;
   }
+  // Pick a team, then change its points or games with − and +.
+  const scoreTeamFor = {}; // match id -> team picked on its tile
+  function buildScoreSteppers(id, s){
+    const wrap = document.createElement('div');
+    wrap.className = 'scoreSteppers';
+    const box = (what, label) => '<div data-box="' + what + '"><div class="stepBoxLabel">' + label + '</div><div class="stepBox">'
+      + '<button type="button" data-step="-1" data-what="' + what + '">−</button><div class="stepValue" aria-live="polite"></div>'
+      + '<button type="button" data-step="1" data-what="' + what + '">+</button></div></div>';
+    wrap.innerHTML = '<div class="scoreTeams" role="group" aria-label="Team to change">'
+      + '<button type="button" class="scoreTeam" data-team="a"></button><button type="button" class="scoreTeam" data-team="b"></button></div>'
+      + '<div class="stepBoxes">' + box('points', 'Points') + box('games', 'Games') + '</div><div class="stepNote"></div>';
+    wrap.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b || b.disabled) return;
+      if (b.dataset.team){ scoreTeamFor[id] = b.dataset.team; paintScoreSteppers(wrap, id, wrap.score); return; }
+      const team = scoreTeamFor[id] || 'a', what = b.dataset.what;
+      actOnMatch(id, () => b.dataset.step === '-1' ? lowerScore(team, what) : what === 'games' ? awardGame(id, team) : raisePoints(team));
+    });
+    paintScoreSteppers(wrap, id, s);
+    return wrap;
+  }
+  function paintScoreSteppers(wrap, id, s){
+    wrap.score = s;
+    const team = scoreTeamFor[id] || 'a', name = t => scoreLabel(s, t);
+    wrap.querySelectorAll('.scoreTeam').forEach(b => {
+      const on = b.dataset.team === team;
+      b.textContent = name(b.dataset.team).replace(/\//g, '/\u200B'); // long pairs break after the slash
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on);
+    });
+    const noGames = MatchFormats.pointsAreTheSet(s); // pickleball, or a deciding tiebreak
+    wrap.querySelector('[data-box=games]').hidden = noGames;
+    const values = {points: s.pts ? s.pts[team] : 0, games: s.games ? s.games[team] : 0};
+    wrap.querySelectorAll('[data-step]').forEach(b => {
+      const what = b.dataset.what, up = b.dataset.step === '1';
+      b.parentNode.querySelector('.stepValue').textContent = values[what];
+      b.disabled = !!s.paused || (!up && !values[what]);
+      b.setAttribute('aria-label', (up ? 'Add a ' : 'Take off a ') + (what === 'games' ? 'game' : 'point') + ' for ' + name(team));
+    });
+    wrap.querySelector('.stepNote').textContent = s.paused ? 'Paused. Resume to change the score.' : '';
+  }
   async function buildRichActiveCard(courtName, matchIdForCard, s){
     const card = document.createElement('div');
     card.className = 'receptionCard activeNowCard richActiveCard';
@@ -2078,48 +2145,7 @@
     scoreLabel.textContent = 'Score Controls';
     scoreGroup.appendChild(scoreLabel);
 
-    const quickRow = document.createElement('div');
-    quickRow.className = 'quickPointRow';
-    const plusABtn = document.createElement('button');
-    plusABtn.className = 'ghostBtn';
-    plusABtn.textContent = '+1 Team A';
-    plusABtn.addEventListener('click', () => actOnMatch(matchIdForCard, () => addPoint('a')));
-    const plusBBtn = document.createElement('button');
-    plusBBtn.className = 'ghostBtn';
-    plusBBtn.textContent = '+1 Team B';
-    plusBBtn.addEventListener('click', () => actOnMatch(matchIdForCard, () => addPoint('b')));
-    quickRow.appendChild(plusABtn);
-    quickRow.appendChild(plusBBtn);
-    scoreGroup.appendChild(quickRow);
-
-    const manualRow = document.createElement('div');
-    manualRow.className = 'manualPointRow';
-    const manualInput = document.createElement('input');
-    manualInput.type = 'number';
-    manualInput.min = '1';
-    manualInput.max = '20';
-    manualInput.value = '1';
-    manualInput.className = 'manualPointInput';
-    manualInput.title = 'Number of points to add';
-    const manualABtn = document.createElement('button');
-    manualABtn.className = 'shareToggleBtn';
-    manualABtn.textContent = 'Add → A';
-    manualABtn.addEventListener('click', () => {
-      const n = Math.max(1, Math.min(20, parseInt(manualInput.value, 10) || 1));
-      actOnMatch(matchIdForCard, () => addToScore('a', n));
-    });
-    const manualBBtn = document.createElement('button');
-    manualBBtn.className = 'shareToggleBtn';
-    manualBBtn.textContent = 'Add → B';
-    manualBBtn.addEventListener('click', () => {
-      const n = Math.max(1, Math.min(20, parseInt(manualInput.value, 10) || 1));
-      actOnMatch(matchIdForCard, () => addToScore('b', n));
-    });
-    manualRow.appendChild(manualInput);
-    manualRow.appendChild(manualABtn);
-    manualRow.appendChild(manualBBtn);
-    scoreGroup.appendChild(manualRow);
-
+    scoreGroup.appendChild(buildScoreSteppers(matchIdForCard, s));
     const undoBtn = document.createElement('button');
     undoBtn.className = 'ghostBtn';
     undoBtn.textContent = 'Undo';
@@ -2205,12 +2231,18 @@
     const page = document.querySelector('.receptionPage.active');
     return page && (page.id === 'pageDashboard' || page.id === 'pageMatches') ? page.id : null;
   }
+  // A score this device just changed is newer than the last copy read back.
+  function lastKnownRevFor(id){ return id === matchId ? lastKnownRev : 0; }
   function updateLiveTile(card, s){
     if ((s.rev || 0) <= Number(card.dataset.rev)) return; // the tile is already this new
     // Court or names changed: its buttons need rebuilding too.
     if (card.dataset.setup !== tileSetupKey(s)){ refreshOneLiveTile(card.dataset.matchId); return; }
-    card.dataset.rev = s.rev;
+    paintLiveTile(card, s);
+  }
+  function paintLiveTile(card, s){
+    card.dataset.rev = Math.max(s.rev || 0, lastKnownRevFor(card.dataset.matchId));
     card.querySelector('.scoreTable').replaceWith(buildScoreTable(s));
+    paintScoreSteppers(card.querySelector('.scoreSteppers'), card.dataset.matchId, s);
     card.querySelector('.liveLength').textContent = matchLengthLine(s);
     const live = card.querySelector('.activeCardLive');
     live.classList.toggle('isPaused', !!s.paused);
@@ -3187,6 +3219,7 @@
     return true;
   }
   async function loadMatchIntoContext(specificMatchId){
+    let loaded = false;
     matchId = specificMatchId;
     setMatchIdInURL(matchId);
     try {
@@ -3196,14 +3229,16 @@
         state = Object.assign(freshState(), remoteState);
         state.voiceOn = voiceOn;
         if (typeof remoteState.rev === 'number') lastKnownRev = remoteState.rev;
+        loaded = true;
       }
-    } catch(err){ /* fall through with whatever local state already has */ }
+    } catch(err){ /* callers check what this returns */ }
     umpireToken = null;
     ensureUmpireToken();
     subscribeToMatch();
     subscribeToActiveMatch();
     render(null);
     updateTimer();
+    return loaded;
   }
   function startNewGameFromReception(){
     // Opens straight away: setup starts from a blank state and picks its own court,
@@ -3430,8 +3465,10 @@
     selectedVoice = pickVoice();
     window.speechSynthesis.onvoiceschanged = () => { selectedVoice = pickVoice(); };
   }
+  // Only scoreboards talk. Reception works on the same matches but stays silent.
+  const canSpeak = () => state.voiceOn && document.body.classList.contains('show-scoreboard');
   function speak(text){
-    if (!state.voiceOn) return;
+    if (!canSpeak()) return;
     try { speakMixed(text); } catch(e){ /* speech unavailable — fine */ }
   }
 
@@ -3563,7 +3600,7 @@
     });
   }
   async function speakCombo(key, fallbackText){
-    if (!state.voiceOn) return;
+    if (!canSpeak()) return;
     voiceToken++;
     const myToken = voiceToken;
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
@@ -3782,15 +3819,49 @@
   }
 
   function matchTimeUp(){ return MatchFormats.timeUp(state, elapsedMatchMs()); }
-  // Reception's "Add 5": five on the score. In pickleball a team may first have to win the
-  // serve back, so keep going until the score has moved that far.
-  function addToScore(team, n){
-    const pickle = MatchFormats.isPickle(state);
-    for (let i = 0; i < n && !state.matchOver; i++){
-      const games = state.setHistory.length, pts = state.pts[team];
-      let tries = 0;
-      do { addPoint(team); } while (pickle && ++tries < 3 && state.setHistory.length === games && state.pts[team] === pts);
+  // Reception's corrections. Each one is a single step for Undo, however many points it took.
+  function asOneUndo(before, change){
+    change();
+    const stack = (Array.isArray(before.undoStack) ? before.undoStack : []).concat(snapshotForRemoteUndo(before)).slice(-30);
+    state.undoStack = stack;
+    markDirty();
+    render(null);
+  }
+  // Gives a team the game being played, by scoring the points it still needs.
+  async function awardGame(id, team){
+    const plan = () => {
+      const done = x => x.matchOver || x.setHistory.length > state.setHistory.length || x.games[team] > state.games[team];
+      let end = state, points = 0;
+      while (!done(end) && points < 60){ end = MatchFormats.applyPointWithInfo(end, team, {timeUp: matchTimeUp()}).state; points++; }
+      return {end, points};
+    };
+    let p = plan();
+    if (p.end.matchOver){
+      const last = p.end.setHistory[p.end.setHistory.length - 1];
+      const was = JSON.stringify([state.pts, state.games, state.sets]);
+      const yes = await ask({title: 'Finish the match?', text: scoreLabel(state, team) + ' would win the match, taking the last set ' + last[team] + '-' + last[other(team)] + '.', ok: 'Finish match'});
+      // The court may have scored, or another match been loaded, while that was open.
+      if (!yes || !(await loadMatchIntoContext(id)) || JSON.stringify([state.pts, state.games, state.sets]) !== was) return;
+      p = plan();
     }
+    asOneUndo(clone(state), () => { for (let i = 0; i < p.points; i++) addPoint(team, {quiet: true}); });
+  }
+  // In pickleball a team may first have to win the serve back before it can score.
+  function raisePoints(team){
+    if (!MatchFormats.isPickle(state)) return addPoint(team);
+    const sets = state.setHistory.length, pts = state.pts[team];
+    asOneUndo(clone(state), () => {
+      for (let i = 0; i < 3 && state.setHistory.length === sets && state.pts[team] === pts; i++) addPoint(team, {quiet: true});
+    });
+  }
+  function lowerScore(team, what){
+    const r = MatchFormats.takeBack(state, team, what);
+    if (!canControl() || state.paused || !r) return;
+    const before = clone(state);
+    asOneUndo(before, () => {
+      Object.assign(state, r.state);
+      if (r.changeEnds) state.teamAOnLeft = !before.teamAOnLeft;
+    });
   }
   function addPoint(team, opts){
     opts = opts || {};
@@ -3866,7 +3937,8 @@
       handleSharedDisplayEvent(state.lastDisplayEvent);
     }
 
-    announcePoint(team, before, result.info);
+    // A correction isn't called out point by point, but a finished match is still recorded.
+    if (!opts.quiet || state.matchOver) announcePoint(team, before, result.info);
     if (!opts.skipEventLog) logPointEvent(team);
   }
 

@@ -220,6 +220,44 @@
     const next = applyPointWithInfo(state, team, opts).info;
     return next.matchWon ? 'Match point' : next.setWon ? (isPickle(state) ? 'Game point' : 'Set point') : null;
   }
+  // Corrects a score by taking one point or one game off a team. Returns null if there's
+  // nothing to take, otherwise { state, changeEnds } (the teams are back at their old ends).
+  // It can't reopen a finished set: that's what Undo is for.
+  function takeBack(state, team, what) {
+    const s = JSON.parse(JSON.stringify(state)), o = other(team), star = s.format && s.format.point === 'star';
+    if (s.matchOver) return null;
+    if (what === 'games') {
+      if (pointsAreTheSet(s) || !(s.games[team] > 0)) return null;
+      const changeEnds = s.gamesInSet % 2 === 1;
+      if (s.tiebreak) { s.tiebreak = false; s.tbPointsPlayed = 0; s.pts = { a: 0, b: 0 }; if (s.servingActive) s.serverIndex = s.tbStartServerIndex; }
+      s.games[team]--;
+      s.gamesInSet = Math.max(0, s.gamesInSet - 1);
+      if (s.servingActive) s.serverIndex = (s.serverIndex + 3) % 4;
+      return { state: s, changeEnds };
+    }
+    const p = s.pts[team];
+    if (!p) return null;
+    if (isPickle(s)) {
+      s.pts[team]--;
+      if (s.format.point === 'side') s.rightSide[team] = 1 - s.rightSide[team]; // they'd swapped sides on scoring
+      return { state: s, changeEnds: false };
+    }
+    if (s.tiebreak) {
+      const changeEnds = (s.pts.a + s.pts.b) % 6 === 0;
+      s.pts[team]--;
+      s.tbPointsPlayed = Math.max(0, s.tbPointsPlayed - 1);
+      if (s.servingActive) s.serverIndex = (s.tbStartServerIndex + Math.ceil(s.tbPointsPlayed / 2)) % 4;
+      return { state: s, changeEnds };
+    }
+    if (p === 'AD') s.pts[team] = 40;
+    else {
+      s.pts[team] = SEQ[SEQ.indexOf(p) - 1];
+      if (s.pts[o] === 'AD') s.pts[o] = 40; // no advantage without deuce
+      if (star) s.deuces = 0;
+    }
+    return { state: s, changeEnds: false };
+  }
+
   // True when the running points are the set score: pickleball and a deciding tiebreak.
   const pointsAreTheSet = s => !!s.format && (isPickle(s) || (!!s.tiebreak && isDecider(s, config(s.format))));
   const liveSet = s => (pointsAreTheSet(s) ? s.pts : s.games) || { a: 0, b: 0 };
@@ -254,7 +292,7 @@
   }
 
   return {
-    SCORING, POINTS, clean, isStandard, formatOf, label, begin, applyPointWithInfo, pointSignificance,
+    SCORING, POINTS, clean, isStandard, formatOf, label, begin, applyPointWithInfo, pointSignificance, takeBack,
     isPickle, isDecidingPoint, pointsAreTheSet, liveSet, clockMins, timeUp, canFinishOnTime, finish, statusLine
   };
 });
