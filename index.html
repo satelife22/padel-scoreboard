@@ -8,7 +8,8 @@
 <title>Padel Score</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
-<link href="tournaments.css?v=3" rel="stylesheet">
+<link href="tournaments.css?v=7ccf26c3" rel="stylesheet">
+<meta name="app-version" content="07804055" />
 <style>
   :root{
     --bg:#0A1612;
@@ -594,6 +595,18 @@
   .stepValue{ text-align:center; font-family:'Archivo Black', sans-serif; font-size:19px; font-variant-numeric:tabular-nums; }
   .stepNote{ font-size:15px; opacity:.7; margin-top:6px; }
   .stepNote:empty{ display:none; }
+
+  /* New version bar: under pop-ups, and the reception pages shrink to make room for it */
+  #updateBar{
+    display:none; position:fixed; left:0; right:0; bottom:0; z-index:40; box-sizing:border-box;
+    min-height:calc(60px + env(safe-area-inset-bottom)); padding:8px 16px calc(8px + env(safe-area-inset-bottom));
+    align-items:center; justify-content:center; gap:8px 16px; flex-wrap:wrap;
+    background:#8B3916; color:#F2EFE6; font:600 18px 'Barlow Condensed', sans-serif;
+  }
+  body.updateReady #updateBar{ display:flex; }
+  #updateBar button{ min-height:44px; padding:6px 18px; border:0; border-radius:11px; background:#D7E85B; color:#10170A; font:700 18px 'Barlow Condensed', sans-serif; cursor:pointer; }
+  #updateBar button:disabled{ opacity:.5; }
+  body.updateReady #adminDashboard{ bottom:calc(60px + env(safe-area-inset-bottom)); }
 
   /* Court Status */
   .courtStatusCard{ max-width:520px; gap:0; padding:6px 18px; }
@@ -1518,14 +1531,15 @@
 
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
-<script src="padel-engine.js"></script>
-<script src="qrcode.js"></script>
-<script src="match-formats.js?v=2"></script>
-<script src="tournament-logic.js?v=2"></script>
-<script src="tournament-schedule.js?v=2"></script>
-<script src="tournament-results.js?v=1"></script>
-<script src="tournament-live.js?v=1"></script>
-<script src="tournaments.js?v=4"></script>
+<script src="padel-engine.js?v=72290753"></script>
+<script src="qrcode.js?v=18ae399f"></script>
+<script src="match-formats.js?v=b3bb3055"></script>
+<script src="tournament-logic.js?v=069f05c5"></script>
+<script src="tournament-schedule.js?v=61ce5430"></script>
+<script src="tournament-results.js?v=83820ed0"></script>
+<script src="tournament-live.js?v=a817dad6"></script>
+<script src="tournaments.js?v=deb703e9"></script>
+<script src="update-bar.js?v=f216c7f9"></script>
 <script>
   // ---- Club login (Firebase Auth) ----
   // One shared login for the club/reception device. Umpire and spectator links
@@ -3163,6 +3177,11 @@
     panel.querySelector('.sidebarBackdrop').classList.remove('show');
     panel.querySelector('.sidebarToggleBtn').style.display = '';
   }
+  UpdateBar.init({
+    midMatch: () => document.body.classList.contains('show-scoreboard') && !document.getElementById('courtIdle').classList.contains('show')
+      && !!state.matchStarted && !state.matchOver,
+    saving: () => pendingWrites.length > 0
+  });
   document.getElementById('dashboardSidebarToggle').addEventListener('click', () => openMobileSidebar('adminDashboard'));
   document.getElementById('dashboardSidebarBackdrop').addEventListener('click', () => closeMobileSidebar('adminDashboard'));
 
